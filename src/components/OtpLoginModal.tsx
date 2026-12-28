@@ -133,7 +133,7 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
 
   return (
     <div className="fixed inset-0 z-50 bg-[#0D0907]/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#1D1612] border border-[#3B2C23] rounded-3xl shadow-2xl overflow-hidden text-[#F6EDE6]">
+      <div className="animate-ink-settle w-full max-w-md bg-[#1D1612] border border-[#3B2C23] rounded-3xl shadow-2xl overflow-hidden text-[#F6EDE6]">
         {/* Header */}
         <div className="px-6 py-4 bg-[#261D17] border-b border-[#3B2C23] flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -141,8 +141,12 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
               <Shield className="w-5 h-5 text-[#140F0C]" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-[#F6EDE6]">FeedMe Vault</h2>
-              <p className="text-xs text-[#B79F8E]">Login PIN atau OTP Email • E2EE</p>
+              <h2 className="font-editorial italic text-xl leading-tight text-[#F6EDE6]">
+                FeedMe Salon
+              </h2>
+              <p className="font-tabular text-[11px] text-[#B79F8E]">
+                PIN atau OTP Email • E2EE
+              </p>
             </div>
           </div>
           <button

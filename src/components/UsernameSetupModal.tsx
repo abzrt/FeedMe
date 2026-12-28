@@ -62,7 +62,7 @@ export default function UsernameSetupModal({
 
   return (
     <div className="min-h-screen w-screen bg-[#140F0C] text-[#F6EDE6] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#1D1612] border border-[#3B2C23] rounded-3xl shadow-2xl overflow-hidden">
+      <div className="animate-ink-settle w-full max-w-md bg-[#1D1612] border border-[#3B2C23] rounded-3xl shadow-2xl overflow-hidden">
         {/* Top Bar */}
         <div className="px-6 py-5 bg-[#261D17] border-b border-[#3B2C23] flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -70,11 +70,11 @@ export default function UsernameSetupModal({
               <Coffee className="w-5 h-5 text-[#140F0C]" />
             </div>
             <div>
-              <h1 className="text-base font-semibold text-[#F6EDE6]">
-                Pasang Username FeedMe
+              <h1 className="font-editorial italic text-xl leading-tight text-[#F6EDE6]">
+                Identitas FeedMe
               </h1>
               <p className="text-xs text-[#B79F8E]">
-                Wajib diisi agar orang lain bisa menemukan Anda
+                Wajib pasang @username agar teman bisa menemukan Anda
               </p>
             </div>
           </div>

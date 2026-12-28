@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { getSupabase } from "@/lib/supabase";
 import {
   createSessionToken,
   hashOtp,
@@ -21,13 +21,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const latestOtp = await prisma.otpCode.findFirst({
-      where: {
-        email,
-        used: false,
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    const supabase = getSupabase();
+
+    const { data: latestOtp } = await supabase
+      .from("otp_codes")
+      .select("id, code_hash, attempts, expires_at")
+      .eq("email", email)
+      .eq("used", false)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
     if (!latestOtp) {
       return NextResponse.json(
@@ -36,11 +39,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (latestOtp.expiresAt < new Date()) {
-      await prisma.otpCode.update({
-        where: { id: latestOtp.id },
-        data: { used: true },
-      });
+    if (new Date(latestOtp.expires_at) < new Date()) {
+      await supabase.from("otp_codes").update({ used: true }).eq("id", latestOtp.id);
       return NextResponse.json(
         { error: "Kode OTP telah kedaluwarsa. Silakan minta kode baru." },
         { status: 400 }
@@ -48,10 +48,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (latestOtp.attempts >= 5) {
-      await prisma.otpCode.update({
-        where: { id: latestOtp.id },
-        data: { used: true },
-      });
+      await supabase.from("otp_codes").update({ used: true }).eq("id", latestOtp.id);
       return NextResponse.json(
         { error: "Terlalu banyak percobaan salah. Silakan minta kode OTP baru." },
         { status: 429 }
@@ -59,43 +56,64 @@ export async function POST(request: NextRequest) {
     }
 
     const expectedHash = hashOtp(email, code);
-    if (latestOtp.codeHash !== expectedHash) {
-      await prisma.otpCode.update({
-        where: { id: latestOtp.id },
-        data: { attempts: { increment: 1 } },
-      });
+    if (latestOtp.code_hash !== expectedHash) {
+      await supabase
+        .from("otp_codes")
+        .update({ attempts: latestOtp.attempts + 1 })
+        .eq("id", latestOtp.id);
       return NextResponse.json(
         { error: "Kode OTP salah. Silakan periksa kembali." },
         { status: 401 }
       );
     }
 
-    await prisma.otpCode.update({
-      where: { id: latestOtp.id },
-      data: { used: true },
-    });
+    await supabase.from("otp_codes").update({ used: true }).eq("id", latestOtp.id);
 
-    const defaultName = nameInput || email.split("@")[0];
+    const { data: existingUser } = await supabase
+      .from("users")
+      .select("id, email, username, name, public_key")
+      .eq("email", email)
+      .maybeSingle();
 
-    const user = await prisma.user.upsert({
-      where: { email },
-      update: {
-        ...(nameInput ? { name: nameInput } : {}),
-        ...(publicKey ? { publicKey } : {}),
-      },
-      create: {
-        email,
-        name: defaultName,
-        publicKey: publicKey ?? null,
-      },
-      select: {
-        id: true,
-        email: true,
-        username: true,
-        name: true,
-        publicKey: true,
-      },
-    });
+    let userRow = existingUser;
+    const nowIso = new Date().toISOString();
+
+    if (existingUser) {
+      const updatePayload: Record<string, unknown> = { updated_at: nowIso };
+      if (nameInput) updatePayload.name = nameInput;
+      if (publicKey) updatePayload.public_key = publicKey;
+
+      const { data: updated, error: updErr } = await supabase
+        .from("users")
+        .update(updatePayload)
+        .eq("id", existingUser.id)
+        .select("id, email, username, name, public_key")
+        .single();
+      if (updErr) throw updErr;
+      userRow = updated;
+    } else {
+      const defaultName = nameInput || email.split("@")[0];
+      const { data: created, error: crErr } = await supabase
+        .from("users")
+        .insert({
+          email,
+          name: defaultName,
+          public_key: publicKey ?? null,
+          updated_at: nowIso,
+        })
+        .select("id, email, username, name, public_key")
+        .single();
+      if (crErr) throw crErr;
+      userRow = created;
+    }
+
+    const user = {
+      id: userRow!.id as string,
+      email: userRow!.email as string,
+      username: (userRow!.username as string | null) ?? null,
+      name: userRow!.name as string,
+      publicKey: (userRow!.public_key as string | null) ?? null,
+    };
 
     const token = await createSessionToken({ userId: user.id, email: user.email });
 
@@ -105,7 +123,7 @@ export async function POST(request: NextRequest) {
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/",
-      maxAge: 60 * 60 * 24 * 7, // 7 hari
+      maxAge: 60 * 60 * 24 * 7,
     });
 
     return response;

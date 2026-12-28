@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { getSupabase } from "@/lib/supabase";
 import { saveEncryptedBlob } from "@/lib/storage";
 
 const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50 MB
@@ -38,24 +38,30 @@ export async function POST(request: NextRequest) {
     const buffer = Buffer.from(arrayBuffer);
     const storageKey = await saveEncryptedBlob(buffer);
 
-    const media = await prisma.mediaFile.create({
-      data: {
-        storageKey,
-        mimeType,
+    const supabase = getSupabase();
+    const { data: media, error } = await supabase
+      .from("media_files")
+      .insert({
+        storage_key: storageKey,
+        mime_type: mimeType,
         iv,
         size: buffer.length,
         duration: Number.isFinite(duration) ? duration : null,
-      },
-      select: {
-        id: true,
-        mimeType: true,
-        iv: true,
-        size: true,
-        duration: true,
+      })
+      .select("id, mime_type, iv, size, duration")
+      .single();
+
+    if (error || !media) throw error;
+
+    return NextResponse.json({
+      media: {
+        id: media.id,
+        mimeType: media.mime_type,
+        iv: media.iv,
+        size: media.size,
+        duration: media.duration ?? null,
       },
     });
-
-    return NextResponse.json({ media });
   } catch (err) {
     console.error("POST /api/media error:", err);
     return NextResponse.json(

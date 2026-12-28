@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { io, type Socket } from "socket.io-client";
 import {
   ArrowLeft,
   AtSign,
@@ -83,7 +82,6 @@ export default function SecretChatApp({
   const [textInput, setTextInput] = useState("");
   const [sending, setSending] = useState(false);
   const [ttlSeconds, setTtlSeconds] = useState<number>(0);
-  const [peerTyping, setPeerTyping] = useState<null | "typing" | "recording">(null);
 
   // Modal Chat Baru (cari @username, buat kode, gabung kode)
   const [showNewChat, setShowNewChat] = useState(false);
@@ -103,11 +101,9 @@ export default function SecretChatApp({
   const [copiedCode, setCopiedCode] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
 
-  const socketRef = useRef<Socket | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const lastEscRef = useRef<number>(0);
-  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) || null,
@@ -197,101 +193,36 @@ export default function SecretChatApp({
   }, [usernameQuery, showNewChat, newChatTab]);
 
   const loadRooms = useCallback(async () => {
-    const res = await fetch("/api/rooms");
+    const res = await fetch("/api/rooms", { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
       setRooms(data.rooms || []);
     }
   }, []);
 
+  const loadMessages = useCallback(async (roomId: string) => {
+    const res = await fetch(`/api/rooms/${roomId}/messages`, { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      setMessages(data.messages || []);
+    }
+  }, []);
+
   useEffect(() => {
     loadRooms();
+    const roomsTimer = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadRooms();
+      }
+    }, 4000);
+    return () => clearInterval(roomsTimer);
   }, [loadRooms]);
 
-  // Koneksi Socket.IO
-  useEffect(() => {
-    const socket = io({
-      path: "/api/socket",
-      withCredentials: true,
-    });
-    socketRef.current = socket;
-
-    socket.on("message:new", (msg: EncryptedMessage) => {
-      setMessages((prev) => {
-        if (msg.roomId !== activeRoomId) return prev;
-        if (prev.some((m) => m.id === msg.id)) return prev;
-        return [...prev, msg];
-      });
-      loadRooms();
-    });
-
-    socket.on(
-      "message:expired",
-      (payload: { roomId: string; messageIds: string[] }) => {
-        setMessages((prev) =>
-          prev.filter((m) => !payload.messageIds.includes(m.id))
-        );
-      }
-    );
-
-    socket.on("room:burned", (payload: { roomId: string }) => {
-      if (payload.roomId === activeRoomId) {
-        setMessages([]);
-        setDecryptedMap({});
-      }
-    });
-
-    socket.on(
-      "room:ttl_updated",
-      (payload: { roomId: string; defaultTtl: number }) => {
-        setRooms((prev) =>
-          prev.map((r) =>
-            r.id === payload.roomId ? { ...r, defaultTtl: payload.defaultTtl } : r
-          )
-        );
-        if (payload.roomId === activeRoomId) {
-          setTtlSeconds(payload.defaultTtl);
-        }
-      }
-    );
-
-    socket.on("room:updated", (updatedRoom: ChatRoom) => {
-      setRooms((prev) => {
-        const exists = prev.some((r) => r.id === updatedRoom.id);
-        if (!exists) return [updatedRoom, ...prev];
-        return prev.map((r) => (r.id === updatedRoom.id ? updatedRoom : r));
-      });
-    });
-
-    socket.on("room:activity", () => {
-      loadRooms();
-    });
-
-    socket.on(
-      "message:typing",
-      (payload: {
-        roomId: string;
-        userId: string;
-        isTyping: boolean;
-        activity: "typing" | "recording";
-      }) => {
-        if (payload.roomId === activeRoomId && payload.userId !== user.id) {
-          setPeerTyping(payload.isTyping ? payload.activity : null);
-        }
-      }
-    );
-
-    return () => {
-      socket.disconnect();
-    };
-  }, [activeRoomId, loadRooms, user.id]);
-
-  // Saat activeRoom berubah: derive shared AES key & muat riwayat pesan
+  // Saat activeRoom berubah: derive shared AES key & sinkronisasi pesan live setiap 1.8 detik
   useEffect(() => {
     let cancelled = false;
     setMessages([]);
     setDecryptedMap({});
-    setPeerTyping(null);
 
     if (!activeRoom) {
       setSharedKey(null);
@@ -300,7 +231,6 @@ export default function SecretChatApp({
     }
 
     setTtlSeconds(activeRoom.defaultTtl || 0);
-    socketRef.current?.emit("room:join", activeRoom.id);
 
     async function initRoomCryptoAndMessages() {
       if (peerUser?.publicKey) {
@@ -321,18 +251,24 @@ export default function SecretChatApp({
         }
       }
 
-      const res = await fetch(`/api/rooms/${activeRoom!.id}/messages`);
-      if (res.ok && !cancelled) {
-        const data = await res.json();
-        setMessages(data.messages || []);
+      if (!cancelled) {
+        await loadMessages(activeRoom!.id);
       }
     }
 
     initRoomCryptoAndMessages();
+
+    const msgTimer = setInterval(() => {
+      if (!cancelled && document.visibilityState === "visible") {
+        loadMessages(activeRoom.id);
+      }
+    }, 1800);
+
     return () => {
       cancelled = true;
+      clearInterval(msgTimer);
     };
-  }, [activeRoom, peerUser?.publicKey, privateKey]);
+  }, [activeRoom?.id, peerUser?.publicKey, privateKey, loadMessages]);
 
   // Dekripsi semua ciphertext pesan
   useEffect(() => {
@@ -366,20 +302,6 @@ export default function SecretChatApp({
 
   const handleTypingChange = (val: string) => {
     setTextInput(val);
-    if (!activeRoomId || !socketRef.current) return;
-    socketRef.current.emit("message:typing", {
-      roomId: activeRoomId,
-      isTyping: val.length > 0,
-      activity: "typing",
-    });
-    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-    typingTimeoutRef.current = setTimeout(() => {
-      socketRef.current?.emit("message:typing", {
-        roomId: activeRoomId,
-        isTyping: false,
-        activity: "typing",
-      });
-    }, 1500);
   };
 
   const handleSendText = async (e: React.FormEvent) => {
@@ -390,28 +312,29 @@ export default function SecretChatApp({
     setSending(true);
     try {
       const { ciphertext, iv } = await encryptText(sharedKey, trimmed);
-      socketRef.current?.emit(
-        "message:send",
-        {
-          roomId: activeRoomId,
+      const res = await fetch(`/api/rooms/${activeRoomId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           type: "text",
           ciphertext,
           iv,
           ttlSeconds,
-        },
-        (res: { ok: boolean }) => {
-          if (res?.ok) {
-            setTextInput("");
-          }
-          setSending(false);
-        }
-      );
-      socketRef.current?.emit("message:typing", {
-        roomId: activeRoomId,
-        isTyping: false,
-        activity: "typing",
+        }),
       });
-    } catch {
+      if (res.ok) {
+        const data = await res.json();
+        setTextInput("");
+        if (data.message) {
+          setMessages((prev) =>
+            prev.some((m) => m.id === data.message.id)
+              ? prev
+              : [...prev, data.message]
+          );
+        }
+        loadRooms();
+      }
+    } finally {
       setSending(false);
     }
   };
@@ -454,21 +377,29 @@ export default function SecretChatApp({
       const { media } = await uploadRes.json();
       const { ciphertext, iv } = await encryptText(sharedKey, caption);
 
-      socketRef.current?.emit(
-        "message:send",
-        {
-          roomId: activeRoomId,
+      const msgRes = await fetch(`/api/rooms/${activeRoomId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           type: mediaType,
           ciphertext,
           iv,
           mediaId: media.id,
           ttlSeconds,
-        },
-        () => {
-          setSending(false);
+        }),
+      });
+      if (msgRes.ok) {
+        const data = await msgRes.json();
+        if (data.message) {
+          setMessages((prev) =>
+            prev.some((m) => m.id === data.message.id)
+              ? prev
+              : [...prev, data.message]
+          );
         }
-      );
-    } catch {
+        loadRooms();
+      }
+    } finally {
       setSending(false);
     }
   };
@@ -510,8 +441,6 @@ export default function SecretChatApp({
 
       await loadRooms();
       setActiveRoomId(data.room.id);
-      socketRef.current?.emit("room:join", data.room.id);
-      socketRef.current?.emit("room:sync", data.room.id);
 
       setShowNewChat(false);
       setUsernameQuery("");
@@ -535,7 +464,7 @@ export default function SecretChatApp({
     }
   };
 
-  const handleBurnChat = () => {
+  const handleBurnChat = async () => {
     if (!activeRoomId) return;
     if (
       !confirm(
@@ -544,15 +473,22 @@ export default function SecretChatApp({
     ) {
       return;
     }
-    socketRef.current?.emit("room:burn", activeRoomId);
+    const res = await fetch(`/api/rooms/${activeRoomId}/burn`, {
+      method: "POST",
+    });
+    if (res.ok) {
+      setMessages([]);
+      setDecryptedMap({});
+    }
   };
 
-  const handleTtlChange = (newTtl: number) => {
+  const handleTtlChange = async (newTtl: number) => {
     setTtlSeconds(newTtl);
     if (activeRoomId) {
-      socketRef.current?.emit("room:ttl", {
-        roomId: activeRoomId,
-        defaultTtl: newTtl,
+      await fetch(`/api/rooms/${activeRoomId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ defaultTtl: newTtl }),
       });
     }
   };
@@ -734,7 +670,7 @@ export default function SecretChatApp({
             />
             <span>Auto-Blur</span>
           </label>
-          <span className="font-mono text-[#7B6558]">FeedMe v1.1.0 • Build #2</span>
+          <span className="font-mono text-[#7B6558]">FeedMe v1.2.0 • Build #4</span>
         </div>
       </aside>
 
@@ -802,13 +738,9 @@ export default function SecretChatApp({
                     )}
                   </div>
                   <div className="text-[11px] text-[#B79F8E] truncate mt-0.5">
-                    {peerTyping === "recording"
-                      ? "sedang merekam voice note..."
-                      : peerTyping === "typing"
-                        ? "sedang mengetik..."
-                        : peerUser?.username
-                          ? `@${peerUser.username}`
-                          : "Bagikan kode undangan agar lawan bicara bergabung"}
+                    {peerUser?.username
+                      ? `@${peerUser.username}`
+                      : "Bagikan kode undangan agar lawan bicara bergabung"}
                   </div>
                 </div>
               </div>
@@ -1007,15 +939,6 @@ export default function SecretChatApp({
                 ) : (
                   <VoiceRecorder
                     disabled={!sharedKey || sending}
-                    onRecordingStateChange={(rec) => {
-                      if (activeRoomId) {
-                        socketRef.current?.emit("message:typing", {
-                          roomId: activeRoomId,
-                          isTyping: rec,
-                          activity: "recording",
-                        });
-                      }
-                    }}
                     onSendVoiceNote={(blob, mimeType, durationSec) =>
                       sendEncryptedMedia(
                         blob,

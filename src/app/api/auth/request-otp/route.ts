@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { getSupabase } from "@/lib/supabase";
 import { generateOtpCode, hashOtp } from "@/lib/auth";
 import { sendOtpEmail } from "@/lib/mailer";
 
@@ -17,14 +17,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Rate-limit ringan: cegah spam OTP kurang dari 20 detik
-    const recentOtp = await prisma.otpCode.findFirst({
-      where: {
-        email,
-        createdAt: { gte: new Date(Date.now() - 20_000) },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    const supabase = getSupabase();
+    const cooldownIso = new Date(Date.now() - 20_000).toISOString();
+
+    const { data: recentOtp } = await supabase
+      .from("otp_codes")
+      .select("id")
+      .eq("email", email)
+      .gte("created_at", cooldownIso)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
     if (recentOtp) {
       return NextResponse.json(
@@ -33,34 +36,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Nonaktifkan OTP lama yang belum dipakai untuk email ini
-    await prisma.otpCode.updateMany({
-      where: { email, used: false },
-      data: { used: true },
-    });
+    await supabase
+      .from("otp_codes")
+      .update({ used: true })
+      .eq("email", email)
+      .eq("used", false);
 
     const code = generateOtpCode();
     const codeHash = hashOtp(email, code);
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 menit
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
 
-    await prisma.otpCode.create({
-      data: {
-        email,
-        codeHash,
-        expiresAt,
-      },
+    const { error: insertErr } = await supabase.from("otp_codes").insert({
+      email,
+      code_hash: codeHash,
+      expires_at: expiresAt,
     });
+
+    if (insertErr) {
+      throw insertErr;
+    }
 
     const sendResult = await sendOtpEmail(email, code);
 
     return NextResponse.json({
       ok: true,
       deliveredVia: sendResult.deliveredVia,
-      // Hanya dikembalikan saat development lokal tanpa SMTP/Resend agar mudah diuji
       devCode: sendResult.devCode,
       message:
         sendResult.deliveredVia === "console"
-          ? "Kode OTP dibuat (mode dev lokal — cek terminal server atau kotak info)."
+          ? "Kode OTP dibuat (SMTP/Resend belum diset — gunakan kode OTP di bawah)."
           : "Kode OTP 6 digit telah dikirim ke email Anda.",
     });
   } catch (err) {

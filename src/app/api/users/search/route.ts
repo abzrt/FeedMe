@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { getSupabase } from "@/lib/supabase";
 
 /**
  * Mencari pengguna lain berdasarkan @username (tidak pernah mengekspos email).
@@ -18,22 +18,15 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ users: [] });
   }
 
-  const users = await prisma.user.findMany({
-    where: {
-      id: { not: user.id },
-      username: {
-        not: null,
-        contains: raw,
-      },
-    },
-    select: {
-      id: true,
-      username: true,
-      name: true,
-    },
-    take: 10,
-    orderBy: { username: "asc" },
-  });
+  const supabase = getSupabase();
+  const { data: users } = await supabase
+    .from("users")
+    .select("id, username, name")
+    .neq("id", user.id)
+    .not("username", "is", null)
+    .ilike("username", `%${raw}%`)
+    .order("username", { ascending: true })
+    .limit(10);
 
-  return NextResponse.json({ users });
+  return NextResponse.json({ users: users || [] });
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { getSupabase } from "@/lib/supabase";
 import { burnRoomMessages } from "@/lib/cleanup";
 
 export async function POST(
@@ -13,9 +13,14 @@ export async function POST(
   }
 
   const { roomId } = await context.params;
-  const membership = await prisma.roomMember.findUnique({
-    where: { roomId_userId: { roomId, userId: user.id } },
-  });
+  const supabase = getSupabase();
+
+  const { data: membership } = await supabase
+    .from("room_members")
+    .select("id")
+    .eq("room_id", roomId)
+    .eq("user_id", user.id)
+    .maybeSingle();
 
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });

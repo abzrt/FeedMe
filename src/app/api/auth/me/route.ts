@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { getSupabase } from "@/lib/supabase";
 
 const USERNAME_REGEX = /^[a-z0-9._]{3,24}$/;
 
@@ -17,10 +17,13 @@ export async function PATCH(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const data: { publicKey?: string; name?: string; username?: string } = {};
+    const supabase = getSupabase();
+    const data: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
 
     if (typeof body?.publicKey === "string" && body.publicKey.length > 0) {
-      data.publicKey = body.publicKey;
+      data.public_key = body.publicKey;
     }
     if (typeof body?.name === "string" && body.name.trim().length > 0) {
       data.name = body.name.trim().slice(0, 50);
@@ -37,10 +40,11 @@ export async function PATCH(request: NextRequest) {
         );
       }
 
-      const existing = await prisma.user.findUnique({
-        where: { username: normalized },
-        select: { id: true },
-      });
+      const { data: existing } = await supabase
+        .from("users")
+        .select("id")
+        .eq("username", normalized)
+        .maybeSingle();
 
       if (existing && existing.id !== user.id) {
         return NextResponse.json(
@@ -52,19 +56,24 @@ export async function PATCH(request: NextRequest) {
       data.username = normalized;
     }
 
-    const updated = await prisma.user.update({
-      where: { id: user.id },
-      data,
-      select: {
-        id: true,
-        email: true,
-        username: true,
-        name: true,
-        publicKey: true,
+    const { data: updated, error } = await supabase
+      .from("users")
+      .update(data)
+      .eq("id", user.id)
+      .select("id, email, username, name, public_key")
+      .single();
+
+    if (error) throw error;
+
+    return NextResponse.json({
+      user: {
+        id: updated.id,
+        email: updated.email,
+        username: updated.username ?? null,
+        name: updated.name,
+        publicKey: updated.public_key ?? null,
       },
     });
-
-    return NextResponse.json({ user: updated });
   } catch (err) {
     console.error("PATCH /api/auth/me error:", err);
     return NextResponse.json(

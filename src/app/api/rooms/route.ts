@@ -1,36 +1,82 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { getSupabase } from "@/lib/supabase";
 
 function generateInviteCode(): string {
   return crypto.randomBytes(4).toString("hex").toUpperCase();
 }
 
-const roomInclude = {
-  members: {
-    include: {
-      user: {
-        select: {
-          id: true,
-          username: true,
-          name: true,
-          publicKey: true,
+interface RawRoomRow {
+  id: string;
+  invite_code: string;
+  default_ttl: number;
+  created_at: string;
+  updated_at: string;
+  members: Array<{
+    id: string;
+    room_id: string;
+    user_id: string;
+    user: {
+      id: string;
+      username: string | null;
+      name: string;
+      public_key: string | null;
+    } | null;
+  }>;
+  messages: Array<{
+    id: string;
+    type: string;
+    created_at: string;
+    sender_id: string;
+  }>;
+}
+
+function formatRoom(r: RawRoomRow) {
+  const sortedMsgs = [...(r.messages || [])].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+  return {
+    id: r.id,
+    inviteCode: r.invite_code,
+    defaultTtl: r.default_ttl,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    members: (r.members || [])
+      .filter((m) => m.user)
+      .map((m) => ({
+        id: m.id,
+        roomId: m.room_id,
+        userId: m.user_id,
+        user: {
+          id: m.user!.id,
+          username: m.user!.username ?? null,
+          name: m.user!.name,
+          publicKey: m.user!.public_key ?? null,
         },
-      },
-    },
-  },
-  messages: {
-    orderBy: { createdAt: "desc" as const },
-    take: 1,
-    select: {
-      id: true,
-      type: true,
-      createdAt: true,
-      senderId: true,
-    },
-  },
-};
+      })),
+    messages: sortedMsgs.slice(0, 1).map((m) => ({
+      id: m.id,
+      type: m.type,
+      createdAt: m.created_at,
+      senderId: m.sender_id,
+    })),
+  };
+}
+
+async function fetchRoomById(roomId: string) {
+  const supabase = getSupabase();
+  const { data } = await supabase
+    .from("rooms")
+    .select(
+      `id, invite_code, default_ttl, created_at, updated_at,
+       members:room_members(id, room_id, user_id, user:users(id, username, name, public_key)),
+       messages(id, type, created_at, sender_id)`
+    )
+    .eq("id", roomId)
+    .single();
+  return data ? formatRoom(data as unknown as RawRoomRow) : null;
+}
 
 export async function GET() {
   const user = await getSessionUser();
@@ -38,17 +84,30 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const rooms = await prisma.room.findMany({
-    where: {
-      members: {
-        some: { userId: user.id },
-      },
-    },
-    include: roomInclude,
-    orderBy: { updatedAt: "desc" },
-  });
+  const supabase = getSupabase();
+  const { data: memberships } = await supabase
+    .from("room_members")
+    .select("room_id")
+    .eq("user_id", user.id);
 
-  return NextResponse.json({ rooms });
+  const roomIds = (memberships || []).map((m) => m.room_id);
+  if (roomIds.length === 0) {
+    return NextResponse.json({ rooms: [] });
+  }
+
+  const { data: rooms } = await supabase
+    .from("rooms")
+    .select(
+      `id, invite_code, default_ttl, created_at, updated_at,
+       members:room_members(id, room_id, user_id, user:users(id, username, name, public_key)),
+       messages(id, type, created_at, sender_id)`
+    )
+    .in("id", roomIds)
+    .order("updated_at", { ascending: false });
+
+  return NextResponse.json({
+    rooms: (rooms || []).map((r) => formatRoom(r as unknown as RawRoomRow)),
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -67,6 +126,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const mode = String(body?.mode || "username");
+    const supabase = getSupabase();
 
     // 1. Mulai chat 1-on-1 berdasarkan @username lawan bicara
     if (mode === "username") {
@@ -88,9 +148,11 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const peer = await prisma.user.findUnique({
-        where: { username: peerUsername },
-      });
+      const { data: peer } = await supabase
+        .from("users")
+        .select("id")
+        .eq("username", peerUsername)
+        .maybeSingle();
 
       if (!peer) {
         return NextResponse.json(
@@ -101,46 +163,59 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const existingRooms = await prisma.room.findMany({
-        where: {
-          AND: [
-            { members: { some: { userId: user.id } } },
-            { members: { some: { userId: peer.id } } },
-          ],
-        },
-        include: roomInclude,
-      });
+      // Cek apakah room 1-on-1 antara keduanya sudah ada
+      const { data: myRooms } = await supabase
+        .from("room_members")
+        .select("room_id")
+        .eq("user_id", user.id);
 
-      const exactRoom = existingRooms.find((r) => r.members.length === 2);
-      if (exactRoom) {
-        return NextResponse.json({ room: exactRoom, created: false });
+      const myRoomIds = (myRooms || []).map((r) => r.room_id);
+      if (myRoomIds.length > 0) {
+        const { data: shared } = await supabase
+          .from("room_members")
+          .select("room_id")
+          .eq("user_id", peer.id)
+          .in("room_id", myRoomIds);
+
+        if (shared && shared.length > 0) {
+          const existing = await fetchRoomById(shared[0].room_id);
+          if (existing && existing.members.length === 2) {
+            return NextResponse.json({ room: existing, created: false });
+          }
+        }
       }
 
-      const room = await prisma.room.create({
-        data: {
-          inviteCode: generateInviteCode(),
-          members: {
-            create: [{ userId: user.id }, { userId: peer.id }],
-          },
-        },
-        include: roomInclude,
-      });
+      const { data: newRoom, error: roomErr } = await supabase
+        .from("rooms")
+        .insert({ invite_code: generateInviteCode() })
+        .select("id")
+        .single();
+      if (roomErr || !newRoom) throw roomErr;
 
+      const { error: memErr } = await supabase.from("room_members").insert([
+        { room_id: newRoom.id, user_id: user.id },
+        { room_id: newRoom.id, user_id: peer.id },
+      ]);
+      if (memErr) throw memErr;
+
+      const room = await fetchRoomById(newRoom.id);
       return NextResponse.json({ room, created: true });
     }
 
     // 2. Buat room baru dengan kode undangan rahasia
     if (mode === "invite") {
-      const room = await prisma.room.create({
-        data: {
-          inviteCode: generateInviteCode(),
-          members: {
-            create: [{ userId: user.id }],
-          },
-        },
-        include: roomInclude,
-      });
+      const { data: newRoom, error: roomErr } = await supabase
+        .from("rooms")
+        .insert({ invite_code: generateInviteCode() })
+        .select("id")
+        .single();
+      if (roomErr || !newRoom) throw roomErr;
 
+      await supabase
+        .from("room_members")
+        .insert({ room_id: newRoom.id, user_id: user.id });
+
+      const room = await fetchRoomById(newRoom.id);
       return NextResponse.json({ room, created: true });
     }
 
@@ -154,10 +229,11 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const targetRoom = await prisma.room.findUnique({
-        where: { inviteCode },
-        include: { members: true },
-      });
+      const { data: targetRoom } = await supabase
+        .from("rooms")
+        .select("id, members:room_members(user_id)")
+        .eq("invite_code", inviteCode)
+        .maybeSingle();
 
       if (!targetRoom) {
         return NextResponse.json(
@@ -166,8 +242,9 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const alreadyMember = targetRoom.members.some((m) => m.userId === user.id);
-      if (!alreadyMember && targetRoom.members.length >= 2) {
+      const members = (targetRoom.members || []) as Array<{ user_id: string }>;
+      const alreadyMember = members.some((m) => m.user_id === user.id);
+      if (!alreadyMember && members.length >= 2) {
         return NextResponse.json(
           { error: "Ruang rahasia 1-on-1 ini sudah penuh (maksimal 2 orang)." },
           { status: 403 }
@@ -175,19 +252,13 @@ export async function POST(request: NextRequest) {
       }
 
       if (!alreadyMember) {
-        await prisma.roomMember.create({
-          data: {
-            roomId: targetRoom.id,
-            userId: user.id,
-          },
+        await supabase.from("room_members").insert({
+          room_id: targetRoom.id,
+          user_id: user.id,
         });
       }
 
-      const updatedRoom = await prisma.room.findUnique({
-        where: { id: targetRoom.id },
-        include: roomInclude,
-      });
-
+      const updatedRoom = await fetchRoomById(targetRoom.id);
       return NextResponse.json({ room: updatedRoom, joined: !alreadyMember });
     }
 

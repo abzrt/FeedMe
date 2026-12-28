@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { getSupabase } from "@/lib/supabase";
 import { readEncryptedBlob } from "@/lib/storage";
 
 export async function GET(
@@ -13,40 +13,44 @@ export async function GET(
   }
 
   const { mediaId } = await context.params;
-  const media = await prisma.mediaFile.findUnique({
-    where: { id: mediaId },
-    include: {
-      message: {
-        select: {
-          roomId: true,
-          expiresAt: true,
-        },
-      },
-    },
-  });
+  const supabase = getSupabase();
 
-  if (!media || !media.message) {
+  const { data: media } = await supabase
+    .from("media_files")
+    .select("id, storage_key")
+    .eq("id", mediaId)
+    .maybeSingle();
+
+  if (!media) {
     return NextResponse.json({ error: "Media tidak ditemukan." }, { status: 404 });
   }
 
-  if (media.message.expiresAt && media.message.expiresAt <= new Date()) {
+  const { data: message } = await supabase
+    .from("messages")
+    .select("room_id, expires_at")
+    .eq("media_id", mediaId)
+    .maybeSingle();
+
+  if (!message) {
+    return NextResponse.json({ error: "Media tidak ditemukan." }, { status: 404 });
+  }
+
+  if (message.expires_at && new Date(message.expires_at) <= new Date()) {
     return NextResponse.json({ error: "Media telah kedaluwarsa." }, { status: 410 });
   }
 
-  const membership = await prisma.roomMember.findUnique({
-    where: {
-      roomId_userId: {
-        roomId: media.message.roomId,
-        userId: user.id,
-      },
-    },
-  });
+  const { data: membership } = await supabase
+    .from("room_members")
+    .select("id")
+    .eq("room_id", message.room_id)
+    .eq("user_id", user.id)
+    .maybeSingle();
 
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const buffer = await readEncryptedBlob(media.storageKey);
+  const buffer = await readEncryptedBlob(media.storage_key);
   if (!buffer) {
     return NextResponse.json({ error: "File media tidak tersedia." }, { status: 404 });
   }

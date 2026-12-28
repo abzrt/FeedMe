@@ -1,87 +1,67 @@
-import { prisma } from "./db";
+import { getSupabase } from "./supabase";
 import { deleteEncryptedBlob } from "./storage";
 
 /**
- * Menghapus semua pesan yang sudah melewati expiresAt beserta file media fisik (.enc).
- * Mengembalikan daftar { id, roomId } yang dihapus agar Socket.IO bisa menyiarkan penghapusan.
+ * Menghapus semua pesan yang sudah melewati expires_at beserta file media fisik (.enc).
  */
-export async function cleanupExpiredMessages(): Promise<
-  Array<{ id: string; roomId: string }>
-> {
-  const now = new Date();
-  const expired = await prisma.message.findMany({
-    where: {
-      expiresAt: {
-        lte: now,
-      },
-    },
-    select: {
-      id: true,
-      roomId: true,
-      media: {
-        select: {
-          id: true,
-          storageKey: true,
-        },
-      },
-    },
-  });
+export async function cleanupExpiredMessages(roomId?: string): Promise<number> {
+  const supabase = getSupabase();
+  const nowIso = new Date().toISOString();
 
-  if (expired.length === 0) return [];
+  let query = supabase
+    .from("messages")
+    .select("id, media_id, media:media_files(id, storage_key)")
+    .not("expires_at", "is", null)
+    .lte("expires_at", nowIso);
 
-  for (const msg of expired) {
-    if (msg.media) {
-      await deleteEncryptedBlob(msg.media.storageKey);
+  if (roomId) {
+    query = query.eq("room_id", roomId);
+  }
+
+  const { data: expired } = await query;
+  if (!expired || expired.length === 0) return 0;
+
+  const msgIds: string[] = [];
+  const mediaIds: string[] = [];
+
+  for (const row of expired) {
+    msgIds.push(row.id);
+    const media = Array.isArray(row.media) ? row.media[0] : row.media;
+    if (media?.storage_key) {
+      await deleteEncryptedBlob(media.storage_key);
+      mediaIds.push(media.id);
     }
   }
 
-  const msgIds = expired.map((m) => m.id);
-  const mediaIds = expired
-    .map((m) => m.media?.id)
-    .filter((id): id is string => Boolean(id));
-
-  await prisma.message.deleteMany({
-    where: { id: { in: msgIds } },
-  });
-
+  await supabase.from("messages").delete().in("id", msgIds);
   if (mediaIds.length > 0) {
-    await prisma.mediaFile.deleteMany({
-      where: { id: { in: mediaIds } },
-    });
+    await supabase.from("media_files").delete().in("id", mediaIds);
   }
 
-  return expired.map((m) => ({ id: m.id, roomId: m.roomId }));
+  return msgIds.length;
 }
 
 /**
  * Menghapus seluruh pesan & file media fisik di dalam satu room (Burn Chat).
  */
 export async function burnRoomMessages(roomId: string): Promise<void> {
-  const messages = await prisma.message.findMany({
-    where: { roomId },
-    select: {
-      media: {
-        select: {
-          id: true,
-          storageKey: true,
-        },
-      },
-    },
-  });
+  const supabase = getSupabase();
+  const { data: messages } = await supabase
+    .from("messages")
+    .select("id, media:media_files(id, storage_key)")
+    .eq("room_id", roomId);
 
-  for (const msg of messages) {
-    if (msg.media) {
-      await deleteEncryptedBlob(msg.media.storageKey);
+  const mediaIds: string[] = [];
+  for (const row of messages || []) {
+    const media = Array.isArray(row.media) ? row.media[0] : row.media;
+    if (media?.storage_key) {
+      await deleteEncryptedBlob(media.storage_key);
+      mediaIds.push(media.id);
     }
   }
 
-  const mediaIds = messages
-    .map((m) => m.media?.id)
-    .filter((id): id is string => Boolean(id));
-
-  await prisma.message.deleteMany({ where: { roomId } });
-
+  await supabase.from("messages").delete().eq("room_id", roomId);
   if (mediaIds.length > 0) {
-    await prisma.mediaFile.deleteMany({ where: { id: { in: mediaIds } } });
+    await supabase.from("media_files").delete().in("id", mediaIds);
   }
 }

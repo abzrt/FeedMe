@@ -83,6 +83,6 @@ export async function sendOtpEmail(email: string, code: string): Promise<SendOtp
 
   return {
     deliveredVia: "console",
-    devCode: process.env.NODE_ENV !== "production" ? code : undefined,
+    devCode: process.env.DISABLE_DEMO_OTP !== "true" ? code : undefined,
   };
 }

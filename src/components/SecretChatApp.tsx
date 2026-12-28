@@ -18,12 +18,14 @@ import {
   LogOut,
   MessageSquarePlus,
   Palette,
+  Phone,
   Plus,
   Search,
   ShieldAlert,
   Sparkles,
   Timer,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import {
@@ -39,6 +41,7 @@ import type { ChatRoom, ChatUser, EncryptedMessage } from "@/types/chat";
 import VoiceRecorder from "./VoiceRecorder";
 import MediaMessage from "./MediaMessage";
 import CameraCaptureModal from "./CameraCaptureModal";
+import CallOverlay, { type OutgoingCallRequest } from "./CallOverlay";
 
 interface SecretChatAppProps {
   user: ChatUser;
@@ -122,6 +125,9 @@ export default function SecretChatApp({
   const [showNewChat, setShowNewChat] = useState(false);
   const [showThemePicker, setShowThemePicker] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
+  const [outgoingCall, setOutgoingCall] = useState<OutgoingCallRequest | null>(
+    null
+  );
   const [newChatTab, setNewChatTab] = useState<"username" | "invite" | "join">(
     "username"
   );
@@ -687,9 +693,8 @@ export default function SecretChatApp({
   return (
     <div
       style={{ backgroundColor: theme.bg, color: theme.text }}
-      className={`animate-shutter-reveal h-screen w-screen flex overflow-hidden transition-colors duration-300 ${
-        windowBlurred ? "blur-xl select-none" : ""
-      }`}
+      className={`animate-shutter-reveal h-screen w-screen flex overflow-hidden transition-colors duration-300 ${windowBlurred ? "blur-xl select-none" : ""
+        }`}
     >
       {/* SIDEBAR — iOS MESSAGES STYLE */}
       <aside
@@ -697,9 +702,8 @@ export default function SecretChatApp({
           backgroundColor: theme.sidebar,
           borderColor: theme.border,
         }}
-        className={`${
-          activeRoom ? "hidden md:flex" : "flex"
-        } w-full md:w-[360px] lg:w-[390px] border-r flex-col shrink-0 relative z-10`}
+        className={`${activeRoom ? "hidden md:flex" : "flex"
+          } w-full md:w-[360px] lg:w-[390px] border-r flex-col shrink-0 relative z-10`}
       >
         {/* Top Bar iOS Messages */}
         <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
@@ -890,9 +894,9 @@ export default function SecretChatApp({
               const lastMsg = room.messages?.[0];
               const lastTime = lastMsg
                 ? new Date(lastMsg.createdAt).toLocaleTimeString("id-ID", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
                 : "";
 
               return (
@@ -1004,9 +1008,8 @@ export default function SecretChatApp({
         style={{
           backgroundColor: theme.bg,
         }}
-        className={`${
-          activeRoom ? "flex" : "hidden md:flex"
-        } flex-1 flex-col min-w-0 relative overflow-hidden`}
+        className={`${activeRoom ? "flex" : "hidden md:flex"
+          } flex-1 flex-col min-w-0 relative overflow-hidden`}
       >
         {/* Subtle breathing ambient glow (dihentikan otomatis saat prefers-reduced-motion) */}
         <div
@@ -1138,8 +1141,53 @@ export default function SecretChatApp({
                 </div>
               </div>
 
-              {/* Kanan: Pill Controls (Invite / Timer / Burn) */}
+              {/* Kanan: Pill Controls (Call / Video / Invite / Timer / Burn) */}
               <div className="flex items-center gap-1.5 shrink-0">
+                {peerUser && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOutgoingCall({
+                          callId: `call-${Date.now()}`,
+                          peer: {
+                            id: peerUser.id,
+                            name: peerUser.name,
+                            username: peerUser.username,
+                          },
+                          roomId: activeRoom.id,
+                          callType: "audio",
+                        })
+                      }
+                      style={{ color: theme.accent }}
+                      className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 flex items-center justify-center transition"
+                      title="Panggilan Suara E2EE"
+                    >
+                      <Phone className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOutgoingCall({
+                          callId: `call-${Date.now()}`,
+                          peer: {
+                            id: peerUser.id,
+                            name: peerUser.name,
+                            username: peerUser.username,
+                          },
+                          roomId: activeRoom.id,
+                          callType: "video",
+                        })
+                      }
+                      style={{ color: theme.accent }}
+                      className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 flex items-center justify-center transition"
+                      title="Panggilan Video E2EE"
+                    >
+                      <Video className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+
                 {!peerUser && (
                   <button
                     type="button"
@@ -1266,33 +1314,30 @@ export default function SecretChatApp({
                       )}
 
                       <div
-                        className={`animate-ink-settle flex flex-col ${
-                          isMine ? "items-end" : "items-start"
-                        } ${sameSenderAsPrev && !showDateDivider ? "mt-[3px]" : "mt-3"}`}
+                        className={`animate-ink-settle flex flex-col ${isMine ? "items-end" : "items-start"
+                          } ${sameSenderAsPrev && !showDateDivider ? "mt-[3px]" : "mt-3"}`}
                       >
                         <div
                           style={
                             isMine
                               ? {
-                                  background: `linear-gradient(180deg, ${theme.bubbleOutFrom}, ${theme.bubbleOutTo})`,
-                                  color: "#FFFFFF",
-                                }
+                                background: `linear-gradient(180deg, ${theme.bubbleOutFrom}, ${theme.bubbleOutTo})`,
+                                color: "#FFFFFF",
+                              }
                               : {
-                                  backgroundColor: theme.bubbleIn,
-                                  color: theme.text,
-                                }
+                                backgroundColor: theme.bubbleIn,
+                                color: theme.text,
+                              }
                           }
-                          className={`relative max-w-[80%] sm:max-w-[64%] ${
-                            msg.type === "text" ? "px-4 py-2.5" : "p-2"
-                          } ${
-                            isMine
+                          className={`relative max-w-[80%] sm:max-w-[64%] ${msg.type === "text" ? "px-4 py-2.5" : "p-2"
+                            } ${isMine
                               ? isLastInGroup
                                 ? "rounded-[22px] rounded-br-[6px]"
                                 : "rounded-[22px]"
                               : isLastInGroup
                                 ? "rounded-[22px] rounded-bl-[6px]"
                                 : "rounded-[22px]"
-                          }`}
+                            }`}
                         >
                           {msg.media && msg.type !== "text" && (
                             <MediaMessage
@@ -1486,6 +1531,15 @@ export default function SecretChatApp({
           </>
         )}
       </main>
+
+      {/* OVERLAY PANGGILAN SUARA & VIDEO (WebRTC E2EE) */}
+      <CallOverlay
+        currentUser={user}
+        accent={theme.accent}
+        outgoingRequest={outgoingCall}
+        onClearOutgoing={() => setOutgoingCall(null)}
+        onPanicExit={onPanicExit}
+      />
 
       {/* MODAL KAMERA LANGSUNG */}
       {showCamera && (

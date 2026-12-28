@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { AtSign, Coffee, Loader2, LogOut, EyeOff, CheckCircle2 } from "lucide-react";
+import { CheckCircle2, ChevronLeft, Loader2, Plus } from "lucide-react";
+import { CHAT_THEMES, type ThemeId } from "@/lib/themes";
 import type { ChatUser } from "@/types/chat";
 
 interface UsernameSetupModalProps {
@@ -22,6 +23,7 @@ export default function UsernameSetupModal({
   const [username, setUsername] = useState("");
   const [name, setName] = useState(user.name || "");
   const [pin, setPin] = useState("");
+  const [selectedTheme, setSelectedTheme] = useState<ThemeId>("crimson");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -38,6 +40,10 @@ export default function UsernameSetupModal({
     setError("");
     setLoading(true);
     try {
+      if (typeof window !== "undefined") {
+        localStorage.setItem("feedme_theme_v1", selectedTheme);
+      }
+
       const res = await fetch("/api/auth/me", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -61,128 +67,140 @@ export default function UsernameSetupModal({
   };
 
   return (
-    <div className="min-h-screen w-screen bg-[#140F0C] text-[#F6EDE6] flex items-center justify-center p-4">
-      <div className="animate-ink-settle w-full max-w-md bg-[#1D1612] border border-[#3B2C23] rounded-3xl shadow-2xl overflow-hidden">
-        {/* Top Bar */}
-        <div className="px-6 py-5 bg-[#261D17] border-b border-[#3B2C23] flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#C68B59] to-[#7A4B2A] flex items-center justify-center shadow-md">
-              <Coffee className="w-5 h-5 text-[#140F0C]" />
-            </div>
-            <div>
-              <h1 className="font-editorial italic text-xl leading-tight text-[#F6EDE6]">
-                Identitas FeedMe
-              </h1>
-              <p className="text-xs text-[#B79F8E]">
-                Wajib pasang @username agar teman bisa menemukan Anda
-              </p>
-            </div>
+    <div className="min-h-screen w-screen bg-[#111111] text-white flex items-stretch sm:items-center justify-center sm:p-4">
+      <div className="animate-ink-settle w-full sm:max-w-[430px] bg-[#111111] sm:border sm:border-[#262626] sm:rounded-[28px] px-6 py-7 flex flex-col justify-between shadow-2xl">
+        <div>
+          {/* Top Bar */}
+          <div className="flex items-center justify-between mb-7">
+            <button
+              type="button"
+              onClick={onPanicExit}
+              aria-label="Kembali ke Berita"
+              className="w-10 h-10 rounded-xl bg-[#242424] hover:bg-[#303030] active:scale-95 flex items-center justify-center text-white transition"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="text-sm font-medium text-[#DC2626] hover:text-[#EF4444] transition"
+            >
+              Ganti Akun
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onPanicExit}
-            className="p-2 rounded-xl bg-[#33261E] hover:bg-[#423228] text-[#D4A373] transition"
-            title="Kembali ke FeedMe Berita"
-          >
-            <EyeOff className="w-4 h-4" />
-          </button>
-        </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          <div className="rounded-2xl bg-[#261D17]/80 border border-[#3B2C23] p-3.5 text-xs text-[#B79F8E] leading-relaxed">
-            Demi privasi, alamat email Anda (<span className="text-[#E2B07E]">{user.email}</span>)
-            <strong className="text-[#F6EDE6]"> disembunyikan</strong> dari pengguna lain.
-            Teman Anda akan mencari dan terhubung menggunakan <strong className="text-[#E2B07E]">@username</strong> Anda.
-          </div>
+          <h1 className="text-[26px] font-bold tracking-tight text-white">
+            Select Preferences
+          </h1>
+          <p className="text-sm text-[#A1A1AA] mt-1.5 leading-relaxed">
+            Pasang <span className="text-white font-medium">@username</span> unik Anda dan pilih tema tampilan ruang chat FeedMe.
+          </p>
 
           {error && (
-            <div className="px-3.5 py-2.5 rounded-xl bg-rose-950/60 border border-rose-700/50 text-rose-200 text-xs">
+            <div className="mt-4 px-4 py-3 rounded-xl bg-[#2A0E0E] border border-[#5C1919] text-[#FCA5A5] text-xs">
               {error}
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
-              Username Unik <span className="text-[#C68B59]">*</span>
-            </label>
-            <div className="relative">
-              <AtSign className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                required
-                value={username}
-                onChange={(e) =>
-                  setUsername(
-                    e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, "")
-                  )
-                }
-                placeholder="misal: kopi.senja"
-                maxLength={24}
-                className="w-full pl-10 pr-10 py-3 bg-[#140F0C] border border-[#3B2C23] focus:border-[#C68B59] rounded-2xl text-sm text-[#F6EDE6] placeholder-[#7B6558] outline-none transition"
-                autoFocus
-              />
-              {isValid && (
-                <CheckCircle2 className="w-4 h-4 text-[#C68B59] absolute right-3.5 top-1/2 -translate-y-1/2" />
-              )}
+          <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
+                Username Unik <span className="text-[#DC2626]">*</span>
+              </label>
+              <div className="relative">
+                <span className="text-[#DC2626] font-semibold absolute left-4 top-1/2 -translate-y-1/2">
+                  @
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) =>
+                    setUsername(
+                      e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, "")
+                    )
+                  }
+                  placeholder="nama.anda"
+                  maxLength={24}
+                  className="w-full pl-9 pr-4 py-3.5 bg-[#242424] border border-transparent focus:border-[#DC2626] rounded-xl text-sm text-white placeholder-[#71717A] outline-none transition"
+                  autoFocus
+                />
+              </div>
             </div>
-            <p className="text-[11px] text-[#8A7263] mt-1.5">
-              3–24 karakter: huruf kecil, angka, titik (.), atau garis bawah (_).
-            </p>
-          </div>
 
-          <div>
-            <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
-              Nama Tampilan
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Nama yang tampil di ruang chat"
-              maxLength={40}
-              className="w-full px-4 py-3 bg-[#140F0C] border border-[#3B2C23] focus:border-[#C68B59] rounded-2xl text-sm text-[#F6EDE6] placeholder-[#7B6558] outline-none transition"
-            />
-          </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#A1A1AA]">
+                  Nama Tampilan
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Nama Anda"
+                  maxLength={40}
+                  className="w-full px-3.5 py-3 bg-[#242424] border border-transparent focus:border-[#DC2626] rounded-xl text-sm text-white placeholder-[#71717A] outline-none transition"
+                />
+              </div>
 
-          <div>
-            <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
-              PIN Login Cepat (6 Digit){" "}
-              <span className="text-[#8A7263]">(opsional — agar login berikutnya tanpa OTP)</span>
-            </label>
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-              placeholder="••••••"
-              className="w-full px-4 py-3 bg-[#140F0C] border border-[#3B2C23] focus:border-[#C68B59] rounded-2xl text-center font-mono text-base tracking-[0.5em] text-[#F6EDE6] placeholder-[#5C4A3F] outline-none transition"
-            />
-          </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#A1A1AA]">
+                  PIN 6 Digit (opsional)
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                  placeholder="••••••"
+                  className="font-tabular w-full px-3.5 py-3 bg-[#242424] border border-transparent focus:border-[#DC2626] rounded-xl text-center text-sm tracking-[0.35em] text-white placeholder-[#71717A] outline-none transition"
+                />
+              </div>
+            </div>
 
-          <button
-            type="submit"
-            disabled={loading || !isValid}
-            className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-45 text-[#140F0C] font-semibold text-sm flex items-center justify-center gap-2 shadow-lg transition"
-          >
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <span>Simpan @{cleanUsername || "username"} & Mulai Chat</span>
-            )}
-          </button>
+            {/* Pill Chips Pilihan Tema ala Screen 2 */}
+            <div className="space-y-2.5 pt-1">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
+                Tema Ruang Chat
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {Object.values(CHAT_THEMES).map((t) => {
+                  const active = selectedTheme === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setSelectedTheme(t.id)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition active:scale-95 ${
+                        active
+                          ? "bg-[#C81E1E] text-white"
+                          : "bg-[#242424] text-[#D4D4D8] hover:bg-[#303030]"
+                      }`}
+                    >
+                      {active ? (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5 text-[#A1A1AA]" />
+                      )}
+                      <span>{t.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-          <div className="pt-1 flex justify-center">
-            <button
-              type="button"
-              onClick={onLogout}
-              className="text-xs text-[#8A7263] hover:text-[#D4A373] flex items-center gap-1.5 transition"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Ganti akun email</span>
-            </button>
-          </div>
-        </form>
+            <div className="pt-3">
+              <button
+                type="submit"
+                disabled={loading || !isValid}
+                className="w-full py-3.5 px-4 bg-white hover:bg-[#E5E5E5] disabled:opacity-40 text-[#111111] font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition active:scale-[0.99]"
+              >
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Continue"}
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   );

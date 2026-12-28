@@ -92,9 +92,9 @@ export default function SecretChatApp({
   onLogout,
 }: SecretChatAppProps) {
   const [themeId, setThemeId] = useState<ThemeId>(() => {
-    if (typeof window === "undefined") return "brown";
+    if (typeof window === "undefined") return "crimson";
     const saved = localStorage.getItem(THEME_STORAGE_KEY) as ThemeId | null;
-    return saved && saved in CHAT_THEMES ? saved : "brown";
+    return saved && saved in CHAT_THEMES ? saved : "crimson";
   });
   const theme = CHAT_THEMES[themeId];
   const wallpaper = useMemo(
@@ -1653,40 +1653,51 @@ export default function SecretChatApp({
                           backgroundColor: theme.bg,
                           borderColor: theme.border,
                         }}
-                        className="max-h-44 overflow-y-auto rounded-2xl border divide-y divide-white/5"
+                        className="max-h-56 overflow-y-auto rounded-2xl border divide-y divide-white/5"
                       >
                         {searchResults.map((u) => (
-                          <button
+                          <div
                             key={u.id}
-                            type="button"
-                            onClick={() =>
-                              connectRoom({
-                                mode: "username",
-                                peerUsername: u.username,
-                              })
-                            }
-                            className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-white/5 text-left transition"
+                            className="w-full px-3.5 py-3 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
                           >
-                            <div
-                              style={{
-                                background: `linear-gradient(135deg, ${theme.bubbleOutFrom}, ${theme.bubbleOutTo})`,
-                              }}
-                              className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold text-white"
-                            >
-                              {getInitials(u.name)}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-sm font-medium truncate">
-                                {u.name}
-                              </div>
+                            <div className="flex items-center gap-3 min-w-0">
                               <div
-                                style={{ color: theme.accent }}
-                                className="font-tabular text-xs truncate"
+                                style={{
+                                  background: `linear-gradient(135deg, ${theme.bubbleOutFrom}, ${theme.bubbleOutTo})`,
+                                }}
+                                className="w-10 h-10 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
                               >
-                                @{u.username}
+                                {getInitials(u.name)}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold truncate">
+                                  @{u.username}
+                                </div>
+                                <div
+                                  style={{ color: theme.muted }}
+                                  className="text-xs truncate"
+                                >
+                                  {u.name}
+                                </div>
                               </div>
                             </div>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                connectRoom({
+                                  mode: "username",
+                                  peerUsername: u.username,
+                                })
+                              }
+                              style={{
+                                backgroundColor: theme.accent,
+                                color: theme.accentText,
+                              }}
+                              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold shrink-0 hover:brightness-110 active:scale-95 transition"
+                            >
+                              Chat
+                            </button>
+                          </div>
                         ))}
                       </div>
                     )}
@@ -1732,11 +1743,7 @@ export default function SecretChatApp({
                 <button
                   type="submit"
                   disabled={modalLoading}
-                  style={{
-                    background: `linear-gradient(135deg, ${theme.accent}, ${theme.accentDark})`,
-                    color: theme.accentText,
-                  }}
-                  className="w-full py-3 rounded-2xl disabled:opacity-50 text-sm font-semibold flex items-center justify-center gap-2 shadow-md transition hover:brightness-110 active:scale-[0.98]"
+                  className="w-full py-3.5 rounded-xl bg-white hover:bg-[#E5E5E5] disabled:opacity-45 text-[#111111] text-sm font-semibold flex items-center justify-center gap-2 shadow-md transition active:scale-[0.98]"
                 >
                   {modalLoading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1823,11 +1830,7 @@ export default function SecretChatApp({
               <button
                 type="submit"
                 disabled={pinSaving || newPinInput.length !== 6}
-                style={{
-                  background: `linear-gradient(135deg, ${theme.accent}, ${theme.accentDark})`,
-                  color: theme.accentText,
-                }}
-                className="w-full py-2.5 rounded-2xl disabled:opacity-50 text-sm font-semibold flex items-center justify-center gap-2 transition hover:brightness-110 active:scale-[0.98]"
+                className="w-full py-3 rounded-xl bg-white hover:bg-[#E5E5E5] disabled:opacity-45 text-[#111111] text-sm font-semibold flex items-center justify-center gap-2 transition active:scale-[0.98]"
               >
                 {pinSaving ? (
                   <Loader2 className="w-4 h-4 animate-spin" />

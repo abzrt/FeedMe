@@ -107,15 +107,15 @@ export default function VoiceRecorder({
 
   if (recording) {
     return (
-      <div className="flex items-center gap-2 bg-[#3A2218] border border-[#C68B59]/50 px-3 py-1.5 rounded-full shadow-md">
-        <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-        <span className="text-xs font-mono text-[#F6EDE6] min-w-[36px]">
+      <div className="flex items-center gap-2 bg-[#2A0E0E] border border-[#DC2626]/50 px-3 py-1.5 rounded-full shadow-md">
+        <span className="w-2.5 h-2.5 rounded-full bg-[#DC2626] animate-pulse" />
+        <span className="font-tabular text-xs text-white min-w-[36px]">
           {formatSec(seconds)}
         </span>
         <button
           type="button"
           onClick={cancelRecording}
-          className="p-1.5 rounded-full text-[#B79F8E] hover:text-rose-400 hover:bg-[#261D17] transition"
+          className="p-1.5 rounded-full text-[#A1A1AA] hover:text-rose-400 hover:bg-white/10 transition"
           title="Batal rekaman"
         >
           <Trash2 className="w-4 h-4" />
@@ -123,7 +123,7 @@ export default function VoiceRecorder({
         <button
           type="button"
           onClick={stopAndSend}
-          className="p-1.5 rounded-full bg-[#C68B59] hover:bg-[#D69E6B] text-[#140F0C] transition flex items-center gap-1 text-xs px-2.5 font-semibold"
+          className="p-1.5 rounded-full bg-white hover:bg-[#E5E5E5] text-[#111111] transition flex items-center gap-1 text-xs px-2.5 font-semibold"
           title="Kirim Voice Note terenkripsi"
         >
           <Square className="w-2.5 h-2.5 fill-current" />
@@ -139,7 +139,7 @@ export default function VoiceRecorder({
         type="button"
         disabled={disabled}
         onClick={startRecording}
-        className="w-11 h-11 rounded-full bg-gradient-to-br from-[#C68B59] to-[#9E6538] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-40 text-[#140F0C] flex items-center justify-center shadow-md transition"
+        className="w-12 h-12 rounded-full bg-[#DC2626] hover:bg-[#EF4444] disabled:opacity-40 text-white flex items-center justify-center shadow-md active:scale-95 transition"
         title="Rekam Voice Note (VN) terenkripsi"
       >
         <Mic className="w-5 h-5" />

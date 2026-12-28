@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { Shield, Mail, KeyRound, Lock, X, ArrowRight, Loader2, AtSign } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { ChevronLeft, Clock, Loader2 } from "lucide-react";
 import { getOrCreateUserKeyPair } from "@/lib/crypto";
 import type { ChatUser } from "@/types/chat";
 
@@ -11,24 +11,79 @@ interface OtpLoginModalProps {
 }
 
 export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps) {
-  const [authTab, setAuthTab] = useState<"pin" | "otp">("otp");
+  const [authTab, setAuthTab] = useState<"otp" | "pin">("otp");
   const [step, setStep] = useState<"email" | "otp">("email");
   const [email, setEmail] = useState("");
-  const [otp, setOtp] = useState("");
+  const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
+  const [expiresInSec, setExpiresInSec] = useState<number>(300);
 
-  // State untuk Login PIN
+  // State Login PIN
   const [identifier, setIdentifier] = useState("");
-  const [pin, setPin] = useState("");
+  const [pinDigits, setPinDigits] = useState<string[]>(["", "", "", "", "", ""]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
   const [devCode, setDevCode] = useState<string | null>(null);
 
-  const handleRequestOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const pinRefs = useRef<Array<HTMLInputElement | null>>([]);
+
+  useEffect(() => {
+    if (step !== "otp" || authTab !== "otp") return;
+    const timer = setInterval(() => {
+      setExpiresInSec((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [step, authTab]);
+
+  const formatCountdown = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
+  };
+
+  const handleDigitChange = (
+    index: number,
+    value: string,
+    digits: string[],
+    setDigits: React.Dispatch<React.SetStateAction<string[]>>,
+    refs: React.MutableRefObject<Array<HTMLInputElement | null>>
+  ) => {
+    const cleaned = value.replace(/\D/g, "");
+    if (cleaned.length > 1) {
+      // Paste 6 digit langsung
+      const next = [...digits];
+      for (let i = 0; i < 6; i++) {
+        next[i] = cleaned[i] || "";
+      }
+      setDigits(next);
+      const focusIdx = Math.min(cleaned.length, 5);
+      refs.current[focusIdx]?.focus();
+      return;
+    }
+
+    const next = [...digits];
+    next[index] = cleaned;
+    setDigits(next);
+    if (cleaned && index < 5) {
+      refs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleDigitKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLInputElement>,
+    digits: string[],
+    refs: React.MutableRefObject<Array<HTMLInputElement | null>>
+  ) => {
+    if (e.key === "Backspace" && !digits[index] && index > 0) {
+      refs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleRequestOtp = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setError("");
-    setInfo("");
     setDevCode(null);
     setLoading(true);
 
@@ -44,11 +99,13 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
         return;
       }
 
-      setInfo(data.message || "Kode OTP telah dikirim.");
       if (data.devCode) {
         setDevCode(data.devCode);
       }
+      setOtpDigits(["", "", "", "", "", ""]);
+      setExpiresInSec(300);
       setStep("otp");
+      setTimeout(() => otpRefs.current[0]?.focus(), 80);
     } catch {
       setError("Koneksi ke server gagal.");
     } finally {
@@ -58,9 +115,11 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    const code = otpDigits.join("");
+    if (code.length !== 6) return;
+
     setError("");
     setLoading(true);
-
     try {
       const normalizedEmail = email.trim().toLowerCase();
       const { publicKeyString, privateKey } =
@@ -71,7 +130,7 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: normalizedEmail,
-          code: otp.trim(),
+          code,
           publicKey: publicKeyString,
         }),
       });
@@ -91,16 +150,18 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
 
   const handlePinLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const pin = pinDigits.join("");
+    if (pin.length !== 6 || !identifier.trim()) return;
+
     setError("");
     setLoading(true);
-
     try {
       const res = await fetch("/api/auth/login-pin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           identifier: identifier.trim(),
-          pin: pin.trim(),
+          pin,
         }),
       });
       const data = await res.json();
@@ -131,90 +192,94 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-[#0D0907]/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="animate-ink-settle w-full max-w-md bg-[#1D1612] border border-[#3B2C23] rounded-3xl shadow-2xl overflow-hidden text-[#F6EDE6]">
-        {/* Header */}
-        <div className="px-6 py-4 bg-[#261D17] border-b border-[#3B2C23] flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#C68B59] to-[#7A4B2A] flex items-center justify-center shadow-md">
-              <Shield className="w-5 h-5 text-[#140F0C]" />
-            </div>
-            <div>
-              <h2 className="font-editorial italic text-xl leading-tight text-[#F6EDE6]">
-                FeedMe Salon
-              </h2>
-              <p className="font-tabular text-[11px] text-[#B79F8E]">
-                PIN atau OTP Email • E2EE
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-xl text-[#B79F8E] hover:text-[#F6EDE6] hover:bg-[#33261E] transition"
-            title="Kembali ke Berita"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+  const renderSixBoxes = (
+    digits: string[],
+    setDigits: React.Dispatch<React.SetStateAction<string[]>>,
+    refs: React.MutableRefObject<Array<HTMLInputElement | null>>,
+    masked: boolean
+  ) => (
+    <div className="flex items-center justify-between gap-2">
+      {[0, 1, 2].map((i) => (
+        <input
+          key={i}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
+          type={masked ? "password" : "text"}
+          inputMode="numeric"
+          maxLength={6}
+          value={digits[i]}
+          onChange={(e) => handleDigitChange(i, e.target.value, digits, setDigits, refs)}
+          onKeyDown={(e) => handleDigitKeyDown(i, e, digits, refs)}
+          className="font-tabular w-full h-13 sm:h-14 bg-[#2A2A2A] focus:bg-[#323232] border border-transparent focus:border-[#DC2626] rounded-xl text-center text-lg font-semibold text-white outline-none transition"
+        />
+      ))}
+      <span className="text-[#71717A] font-semibold px-0.5 select-none">-</span>
+      {[3, 4, 5].map((i) => (
+        <input
+          key={i}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
+          type={masked ? "password" : "text"}
+          inputMode="numeric"
+          maxLength={6}
+          value={digits[i]}
+          onChange={(e) => handleDigitChange(i, e.target.value, digits, setDigits, refs)}
+          onKeyDown={(e) => handleDigitKeyDown(i, e, digits, refs)}
+          className="font-tabular w-full h-13 sm:h-14 bg-[#2A2A2A] focus:bg-[#323232] border border-transparent focus:border-[#DC2626] rounded-xl text-center text-lg font-semibold text-white outline-none transition"
+        />
+      ))}
+    </div>
+  );
 
-        <div className="p-6">
-          {/* Pilihan Metode Login: OTP Email atau PIN */}
-          <div className="grid grid-cols-2 gap-1.5 bg-[#140F0C] p-1 rounded-2xl mb-5 text-xs border border-[#2E221B]">
+  return (
+    <div className="fixed inset-0 z-50 bg-[#111111]/95 sm:bg-black/80 backdrop-blur-sm flex items-stretch sm:items-center justify-center sm:p-4">
+      <div className="animate-ink-settle w-full sm:max-w-[410px] bg-[#111111] sm:border sm:border-[#262626] sm:rounded-[28px] px-6 py-7 flex flex-col justify-between sm:justify-start min-h-screen sm:min-h-0 shadow-2xl text-white">
+        <div>
+          {/* Top Bar: Back Button + Crimson Action Link */}
+          <div className="flex items-center justify-between mb-8">
             <button
               type="button"
               onClick={() => {
-                setAuthTab("otp");
-                setError("");
+                if (authTab === "otp" && step === "otp") {
+                  setStep("email");
+                  setError("");
+                } else {
+                  onClose();
+                }
               }}
-              className={`py-2.5 rounded-xl font-medium flex items-center justify-center gap-1.5 transition ${
-                authTab === "otp"
-                  ? "bg-[#C68B59] text-[#140F0C]"
-                  : "text-[#B79F8E] hover:text-[#F6EDE6]"
-              }`}
+              aria-label="Kembali"
+              className="w-10 h-10 rounded-xl bg-[#242424] hover:bg-[#303030] active:scale-95 flex items-center justify-center text-white transition"
             >
-              <Mail className="w-3.5 h-3.5" />
-              <span>OTP Email</span>
+              <ChevronLeft className="w-5 h-5" />
             </button>
+
             <button
               type="button"
               onClick={() => {
-                setAuthTab("pin");
+                setAuthTab((t) => (t === "otp" ? "pin" : "otp"));
                 setError("");
-                setInfo("");
               }}
-              className={`py-2.5 rounded-xl font-medium flex items-center justify-center gap-1.5 transition ${
-                authTab === "pin"
-                  ? "bg-[#C68B59] text-[#140F0C]"
-                  : "text-[#B79F8E] hover:text-[#F6EDE6]"
-              }`}
+              className="text-sm font-medium text-[#DC2626] hover:text-[#EF4444] transition"
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Login PIN</span>
+              {authTab === "otp" ? "Login PIN" : "Pakai OTP Email"}
             </button>
           </div>
 
           {error && (
-            <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-rose-950/60 border border-rose-700/50 text-rose-200 text-xs">
+            <div className="mb-5 px-4 py-3 rounded-xl bg-[#2A0E0E] border border-[#5C1919] text-[#FCA5A5] text-xs">
               {error}
             </div>
           )}
 
-          {info && authTab === "otp" && (
-            <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#2F231B] border border-[#5A4131] text-[#E2B07E] text-xs">
-              {info}
-            </div>
-          )}
-
-          {devCode && authTab === "otp" && (
-            <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#3A291C] border border-[#C68B59]/45 text-[#F2D5B8] text-xs flex items-center justify-between">
-              <span>Mode Dev Lokal — Kode OTP:</span>
+          {devCode && authTab === "otp" && step === "otp" && (
+            <div className="mb-5 px-4 py-2.5 rounded-xl bg-[#242424] border border-[#383838] text-xs text-[#D4D4D8] flex items-center justify-between">
+              <span>Kode Dev OTP:</span>
               <button
                 type="button"
-                onClick={() => setOtp(devCode)}
-                className="font-mono font-bold text-sm tracking-widest bg-[#C68B59]/25 px-2.5 py-1 rounded-xl hover:bg-[#C68B59]/40 transition text-[#F6EDE6]"
-                title="Klik untuk isi otomatis"
+                onClick={() => setOtpDigits(devCode.split("").slice(0, 6))}
+                className="font-tabular font-bold text-sm tracking-widest text-white bg-[#DC2626] px-2.5 py-1 rounded-lg"
               >
                 {devCode}
               </button>
@@ -222,157 +287,124 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
           )}
 
           {authTab === "pin" ? (
-            <form onSubmit={handlePinLogin} className="space-y-4">
+            <form onSubmit={handlePinLogin} className="space-y-6">
               <div>
-                <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
-                  Email atau @username
-                </label>
-                <div className="relative">
-                  <AtSign className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    required
-                    value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="username atau nama@email.com"
-                    className="w-full pl-10 pr-4 py-3 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-sm text-[#F6EDE6] placeholder-[#7B6558] focus:border-[#C68B59] outline-none transition"
-                    autoFocus
-                  />
-                </div>
+                <h2 className="text-[26px] font-bold tracking-tight text-white">
+                  Login PIN
+                </h2>
+                <p className="text-sm text-[#A1A1AA] mt-2 leading-relaxed">
+                  Masukkan <span className="text-white font-medium">@username</span> atau email beserta PIN 6 digit Anda.
+                </p>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
-                  PIN Rahasia (6 Digit)
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-[#A1A1AA]">
+                  Email atau @username
                 </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    pattern="\d{6}"
-                    maxLength={6}
-                    required
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-                    placeholder="••••••"
-                    className="w-full pl-10 pr-4 py-3 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-center font-mono text-lg tracking-[0.5em] text-[#F6EDE6] placeholder-[#5C4A3F] focus:border-[#C68B59] outline-none transition"
-                  />
-                </div>
-                <p className="text-[11px] text-[#8A7263] mt-1.5">
-                  Belum punya PIN? Masuk sekali lewat tab <strong>OTP Email</strong> lalu atur PIN di dalam aplikasi.
-                </p>
+                <input
+                  type="text"
+                  required
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="username atau nama@email.com"
+                  className="w-full px-4 py-3.5 bg-[#242424] border border-transparent focus:border-[#DC2626] rounded-xl text-sm text-white placeholder-[#71717A] outline-none transition"
+                  autoFocus
+                />
+              </div>
+
+              <div className="space-y-2.5">
+                <label className="block text-xs font-medium text-[#A1A1AA]">
+                  Masukkan PIN 6 Digit
+                </label>
+                {renderSixBoxes(pinDigits, setPinDigits, pinRefs, true)}
               </div>
 
               <button
                 type="submit"
-                disabled={loading || pin.length !== 6 || !identifier.trim()}
-                className="w-full py-3 px-4 bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-50 text-[#140F0C] font-semibold text-sm rounded-2xl flex items-center justify-center gap-2 shadow-lg transition"
+                disabled={loading || pinDigits.join("").length !== 6 || !identifier.trim()}
+                className="w-full py-3.5 px-4 bg-white hover:bg-[#E5E5E5] disabled:opacity-40 text-[#111111] font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition active:scale-[0.99]"
               >
-                {loading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <>
-                    <span>Masuk dengan PIN</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Masuk Sekarang"}
               </button>
             </form>
           ) : step === "email" ? (
-            <form onSubmit={handleRequestOtp} className="space-y-4">
+            <form onSubmit={handleRequestOtp} className="space-y-6">
               <div>
-                <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
-                  Alamat Email
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nama@email.com"
-                    className="w-full pl-10 pr-4 py-3 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-sm text-[#F6EDE6] placeholder-[#7B6558] focus:border-[#C68B59] outline-none transition"
-                    autoFocus
-                  />
-                </div>
-                <p className="text-[11px] text-[#8A7263] mt-1.5">
-                  Email hanya untuk verifikasi OTP dan tidak ditampilkan ke pengguna lain.
+                <h2 className="text-[26px] font-bold tracking-tight text-white">
+                  OTP Verification
+                </h2>
+                <p className="text-sm text-[#A1A1AA] mt-2 leading-relaxed">
+                  Masukkan alamat email Anda untuk menerima kode verifikasi 6 digit.
                 </p>
               </div>
 
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-[#A1A1AA]">
+                  Alamat Email
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="nama@email.com"
+                  className="w-full px-4 py-3.5 bg-[#242424] border border-transparent focus:border-[#DC2626] rounded-xl text-sm text-white placeholder-[#71717A] outline-none transition"
+                  autoFocus
+                />
+              </div>
+
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full py-3 px-4 bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-60 text-[#140F0C] font-semibold text-sm rounded-2xl flex items-center justify-center gap-2 shadow-lg transition"
+                disabled={loading || !email.trim()}
+                className="w-full py-3.5 px-4 bg-white hover:bg-[#E5E5E5] disabled:opacity-40 text-[#111111] font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition active:scale-[0.99]"
               >
-                {loading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <>
-                    <span>Kirim Kode OTP</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Kirim Kode OTP"}
               </button>
             </form>
           ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
+            <form onSubmit={handleVerifyOtp} className="space-y-5">
               <div>
-                <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
-                  Kode OTP 6 Digit ({email})
+                <h2 className="text-[26px] font-bold tracking-tight text-white">
+                  OTP Verification
+                </h2>
+                <p className="text-sm text-[#A1A1AA] mt-2 leading-relaxed">
+                  Masukkan 6 digit kode yang dikirim ke email{" "}
+                  <span className="text-white font-semibold break-all">{email}</span>
+                </p>
+              </div>
+
+              <div className="space-y-2.5 pt-1">
+                <label className="block text-xs font-medium text-[#D4D4D8]">
+                  Enter Code
                 </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    pattern="\d{6}"
-                    maxLength={6}
-                    required
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                    placeholder="000000"
-                    className="w-full pl-10 pr-4 py-3 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-center font-mono text-lg tracking-[0.5em] text-[#F6EDE6] placeholder-[#5C4A3F] focus:border-[#C68B59] outline-none transition"
-                    autoFocus
-                  />
+                {renderSixBoxes(otpDigits, setOtpDigits, otpRefs, false)}
+              </div>
+
+              {/* Strip Merah Gelap Expiry + Resend Code */}
+              <div className="flex items-center justify-between px-3.5 py-3 rounded-xl bg-[#2A0E0E] text-xs">
+                <div className="flex items-center gap-1.5 text-[#EF4444]">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span className="font-tabular">
+                    Kode berlaku: {formatCountdown(expiresInSec)}
+                  </span>
                 </div>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleRequestOtp()}
+                  className="font-semibold text-white hover:text-[#FCA5A5] transition"
+                >
+                  Kirim Ulang
+                </button>
               </div>
 
               <button
                 type="submit"
-                disabled={loading || otp.length !== 6}
-                className="w-full py-3 px-4 bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-50 text-[#140F0C] font-semibold text-sm rounded-2xl flex items-center justify-center gap-2 shadow-lg transition"
+                disabled={loading || otpDigits.join("").length !== 6}
+                className="w-full py-3.5 px-4 bg-white hover:bg-[#E5E5E5] disabled:opacity-40 text-[#111111] font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition active:scale-[0.99]"
               >
-                {loading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <span>Verifikasi & Masuk</span>
-                )}
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Verify Code"}
               </button>
-
-              <div className="flex items-center justify-between text-xs text-[#B79F8E] pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStep("email");
-                    setOtp("");
-                    setError("");
-                  }}
-                  className="hover:text-[#F6EDE6] transition"
-                >
-                  Ganti email
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRequestOtp}
-                  disabled={loading}
-                  className="text-[#E2B07E] hover:text-[#F2D5B8] transition"
-                >
-                  Kirim ulang OTP
-                </button>
-              </div>
             </form>
           )}
         </div>

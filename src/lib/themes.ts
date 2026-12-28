@@ -1,4 +1,4 @@
-export type ThemeId = "brown" | "emerald" | "ocean" | "rose";
+export type ThemeId = "crimson" | "brown" | "emerald" | "ocean" | "rose";
 
 export interface ChatTheme {
   id: ThemeId;
@@ -26,6 +26,30 @@ export interface ChatTheme {
 }
 
 export const CHAT_THEMES: Record<ThemeId, ChatTheme> = {
+  crimson: {
+    id: "crimson",
+    name: "Crimson Noir",
+    swatch: "#DC2626",
+    bg: "#111111",
+    sidebar: "#141414",
+    header: "#181818",
+    surface: "#242424",
+    hover: "#222222",
+    border: "#262626",
+    wallpaperBg: "#111111",
+    wallpaperStroke: "%23DC2626",
+    bubbleOutFrom: "#C81E1E",
+    bubbleOutTo: "#991B1B",
+    bubbleOutBorder: "rgba(239,68,68,0.35)",
+    bubbleIn: "#222222",
+    bubbleInBorder: "#2E2E2E",
+    accent: "#DC2626",
+    accentDark: "#991B1B",
+    accentText: "#FFFFFF",
+    text: "#F5F5F5",
+    muted: "#A1A1AA",
+    subtle: "#71717A",
+  },
   brown: {
     id: "brown",
     name: "Espresso Brown",
@@ -125,5 +149,5 @@ export const CHAT_THEMES: Record<ThemeId, ChatTheme> = {
 };
 
 export function makeWallpaper(strokeHexEncoded: string): string {
-  return `url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='${strokeHexEncoded}' stroke-opacity='0.07' stroke-width='1.2'%3E%3Cpath d='M15 20c5-6 14-6 19 0s5 14 0 19-14 5-19 0-5-13 0-19z'/%3E%3Cpath d='M52 14l10 6-4 11-11-3z'/%3E%3Ccircle cx='58' cy='58' r='9'/%3E%3Cpath d='M14 60h16M22 52v16'/%3E%3C/g%3E%3C/svg%3E")`;
+  return `url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='${strokeHexEncoded}' stroke-opacity='0.05' stroke-width='1.1'%3E%3Cpath d='M15 20c5-6 14-6 19 0s5 14 0 19-14 5-19 0-5-13 0-19z'/%3E%3Cpath d='M52 14l10 6-4 11-11-3z'/%3E%3Ccircle cx='58' cy='58' r='9'/%3E%3Cpath d='M14 60h16M22 52v16'/%3E%3C/g%3E%3C/svg%3E")`;
 }

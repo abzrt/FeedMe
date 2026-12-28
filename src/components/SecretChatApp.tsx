@@ -95,11 +95,16 @@ export default function SecretChatApp({
   const [modalError, setModalError] = useState("");
   const [modalLoading, setModalLoading] = useState(false);
 
-  // Privasi: Auto-Blur & Copy Invite Code
+  // Privasi: Auto-Blur, PIN, & Copy Invite Code
   const [autoBlur, setAutoBlur] = useState(true);
   const [windowBlurred, setWindowBlurred] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [newPinInput, setNewPinInput] = useState("");
+  const [pinSaving, setPinSaving] = useState(false);
+  const [pinNotice, setPinNotice] = useState("");
+  const [hasPin, setHasPin] = useState(Boolean(user.hasPin));
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -493,6 +498,34 @@ export default function SecretChatApp({
     }
   };
 
+  const handleSavePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPinInput.length !== 6) return;
+    setPinSaving(true);
+    setPinNotice("");
+    try {
+      const res = await fetch("/api/auth/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: newPinInput }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPinNotice(data.error || "Gagal menyimpan PIN.");
+      } else {
+        setHasPin(true);
+        setNewPinInput("");
+        setPinNotice("PIN 6 digit berhasil disimpan! Login berikutnya bisa pakai PIN.");
+        setTimeout(() => {
+          setShowPinModal(false);
+          setPinNotice("");
+        }, 1200);
+      }
+    } finally {
+      setPinSaving(false);
+    }
+  };
+
   const formatRemaining = (expiresAt: string) => {
     const diffSec = Math.max(
       0,
@@ -659,18 +692,33 @@ export default function SecretChatApp({
           )}
         </div>
 
-        {/* Footer Privasi & Versi Build */}
+        {/* Footer Privasi, Atur PIN & Versi Build */}
         <div className="px-4 py-2.5 bg-[#19120E] border-t border-[#2E221B] flex items-center justify-between text-[11px] text-[#8A7263]">
-          <label className="flex items-center gap-2 cursor-pointer select-none hover:text-[#D8C5B6] transition">
-            <input
-              type="checkbox"
-              checked={autoBlur}
-              onChange={(e) => setAutoBlur(e.target.checked)}
-              className="accent-[#C68B59] rounded"
-            />
-            <span>Auto-Blur</span>
-          </label>
-          <span className="font-mono text-[#7B6558]">FeedMe v1.2.0 • Build #4</span>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-1.5 cursor-pointer select-none hover:text-[#D8C5B6] transition">
+              <input
+                type="checkbox"
+                checked={autoBlur}
+                onChange={(e) => setAutoBlur(e.target.checked)}
+                className="accent-[#C68B59] rounded"
+              />
+              <span>Auto-Blur</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setPinNotice("");
+                setNewPinInput("");
+                setShowPinModal(true);
+              }}
+              className="inline-flex items-center gap-1 text-[#D4A373] hover:text-[#F6EDE6] transition font-medium"
+              title="Atur atau ganti PIN login 6 digit"
+            >
+              <KeyRound className="w-3 h-3" />
+              <span>{hasPin ? "Ganti PIN" : "Atur PIN"}</span>
+            </button>
+          </div>
+          <span className="font-mono text-[#7B6558]">v1.2.2 • #6</span>
         </div>
       </aside>
 
@@ -1138,6 +1186,60 @@ export default function SecretChatApp({
                 </button>
               </form>
             </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL ATUR / GANTI PIN 6 DIGIT */}
+      {showPinModal && (
+        <div className="fixed inset-0 z-50 bg-[#0D0907]/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[#1D1612] border border-[#3B2C23] rounded-3xl overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 bg-[#261D17] border-b border-[#3B2C23] flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#F6EDE6]">
+                {hasPin ? "Ganti PIN Login" : "Atur PIN Login Cepat"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPinModal(false)}
+                className="p-1.5 rounded-full text-[#B79F8E] hover:text-[#F6EDE6] hover:bg-[#33261E]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSavePin} className="p-5 space-y-4">
+              <p className="text-xs text-[#B79F8E] leading-relaxed">
+                Dengan PIN 6 digit, Anda bisa masuk kembali menggunakan{" "}
+                <span className="text-[#E2B07E]">@{user.username}</span> + PIN
+                tanpa perlu meminta OTP email setiap kali login.
+              </p>
+              {pinNotice && (
+                <div className="px-3 py-2 rounded-xl bg-[#2F231B] border border-[#C68B59]/40 text-xs text-[#E2B07E]">
+                  {pinNotice}
+                </div>
+              )}
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="\d{6}"
+                maxLength={6}
+                required
+                value={newPinInput}
+                onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ""))}
+                placeholder="••••••"
+                className="w-full px-4 py-3 bg-[#140F0C] border border-[#3B2C23] focus:border-[#C68B59] rounded-2xl text-center font-mono text-lg tracking-[0.5em] text-[#F6EDE6] placeholder-[#5C4A3F] outline-none"
+                autoFocus
+              />
+              <button
+                type="submit"
+                disabled={pinSaving || newPinInput.length !== 6}
+                className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-50 text-[#140F0C] text-sm font-semibold flex items-center justify-center gap-2 transition"
+              >
+                {pinSaving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <span>Simpan PIN 6 Digit</span>
+                )}
+              </button>
+            </form>
           </div>
         </div>
       )}

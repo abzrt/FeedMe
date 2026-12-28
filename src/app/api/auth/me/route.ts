@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, hashPin } from "@/lib/auth";
 import { getSupabase } from "@/lib/supabase";
 
 const USERNAME_REGEX = /^[a-z0-9._]{3,24}$/;
+const PIN_REGEX = /^\d{6}$/;
 
 export async function GET() {
   const user = await getSessionUser();
@@ -55,12 +56,22 @@ export async function PATCH(request: NextRequest) {
 
       data.username = normalized;
     }
+    if (typeof body?.pin === "string") {
+      const cleanPin = body.pin.trim();
+      if (!PIN_REGEX.test(cleanPin)) {
+        return NextResponse.json(
+          { error: "PIN wajib berupa 6 digit angka." },
+          { status: 400 }
+        );
+      }
+      data.pin_hash = hashPin(cleanPin);
+    }
 
     const { data: updated, error } = await supabase
       .from("users")
       .update(data)
       .eq("id", user.id)
-      .select("id, email, username, name, public_key")
+      .select("id, email, username, name, public_key, pin_hash")
       .single();
 
     if (error) throw error;
@@ -72,6 +83,7 @@ export async function PATCH(request: NextRequest) {
         username: updated.username ?? null,
         name: updated.name,
         publicKey: updated.public_key ?? null,
+        hasPin: Boolean(updated.pin_hash),
       },
     });
   } catch (err) {

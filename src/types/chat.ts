@@ -4,6 +4,7 @@ export interface ChatUser {
   username: string | null;
   name: string;
   publicKey: string | null;
+  hasPin?: boolean;
 }
 
 export interface PublicPeerUser {

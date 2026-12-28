@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Shield, Mail, KeyRound, X, ArrowRight, Loader2 } from "lucide-react";
+import { Shield, Mail, KeyRound, Lock, X, ArrowRight, Loader2, AtSign } from "lucide-react";
 import { getOrCreateUserKeyPair } from "@/lib/crypto";
 import type { ChatUser } from "@/types/chat";
 
@@ -11,9 +11,15 @@ interface OtpLoginModalProps {
 }
 
 export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps) {
+  const [authTab, setAuthTab] = useState<"pin" | "otp">("otp");
   const [step, setStep] = useState<"email" | "otp">("email");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
+
+  // State untuk Login PIN
+  const [identifier, setIdentifier] = useState("");
+  const [pin, setPin] = useState("");
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -83,6 +89,48 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
     }
   };
 
+  const handlePinLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+
+    try {
+      const res = await fetch("/api/auth/login-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          identifier: identifier.trim(),
+          pin: pin.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Login PIN gagal.");
+        return;
+      }
+
+      const loggedUser: ChatUser = data.user;
+      const { publicKeyString, privateKey } = await getOrCreateUserKeyPair(
+        loggedUser.email
+      );
+
+      if (loggedUser.publicKey !== publicKeyString) {
+        await fetch("/api/auth/me", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ publicKey: publicKeyString }),
+        });
+        loggedUser.publicKey = publicKeyString;
+      }
+
+      onSuccess(loggedUser, privateKey);
+    } catch {
+      setError("Terjadi kesalahan saat masuk dengan PIN.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-[#0D0907]/80 backdrop-blur-md flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-[#1D1612] border border-[#3B2C23] rounded-3xl shadow-2xl overflow-hidden text-[#F6EDE6]">
@@ -94,7 +142,7 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
             </div>
             <div>
               <h2 className="text-sm font-semibold text-[#F6EDE6]">FeedMe Vault</h2>
-              <p className="text-xs text-[#B79F8E]">Login OTP Email • Enkripsi E2EE</p>
+              <p className="text-xs text-[#B79F8E]">Login PIN atau OTP Email • E2EE</p>
             </div>
           </div>
           <button
@@ -108,19 +156,54 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
         </div>
 
         <div className="p-6">
+          {/* Pilihan Metode Login: OTP Email atau PIN */}
+          <div className="grid grid-cols-2 gap-1.5 bg-[#140F0C] p-1 rounded-2xl mb-5 text-xs border border-[#2E221B]">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthTab("otp");
+                setError("");
+              }}
+              className={`py-2.5 rounded-xl font-medium flex items-center justify-center gap-1.5 transition ${
+                authTab === "otp"
+                  ? "bg-[#C68B59] text-[#140F0C]"
+                  : "text-[#B79F8E] hover:text-[#F6EDE6]"
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>OTP Email</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthTab("pin");
+                setError("");
+                setInfo("");
+              }}
+              className={`py-2.5 rounded-xl font-medium flex items-center justify-center gap-1.5 transition ${
+                authTab === "pin"
+                  ? "bg-[#C68B59] text-[#140F0C]"
+                  : "text-[#B79F8E] hover:text-[#F6EDE6]"
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Login PIN</span>
+            </button>
+          </div>
+
           {error && (
             <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-rose-950/60 border border-rose-700/50 text-rose-200 text-xs">
               {error}
             </div>
           )}
 
-          {info && (
+          {info && authTab === "otp" && (
             <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#2F231B] border border-[#5A4131] text-[#E2B07E] text-xs">
               {info}
             </div>
           )}
 
-          {devCode && (
+          {devCode && authTab === "otp" && (
             <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#3A291C] border border-[#C68B59]/45 text-[#F2D5B8] text-xs flex items-center justify-between">
               <span>Mode Dev Lokal — Kode OTP:</span>
               <button
@@ -134,7 +217,65 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
             </div>
           )}
 
-          {step === "email" ? (
+          {authTab === "pin" ? (
+            <form onSubmit={handlePinLogin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
+                  Email atau @username
+                </label>
+                <div className="relative">
+                  <AtSign className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    required
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="username atau nama@email.com"
+                    className="w-full pl-10 pr-4 py-3 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-sm text-[#F6EDE6] placeholder-[#7B6558] focus:border-[#C68B59] outline-none transition"
+                    autoFocus
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
+                  PIN Rahasia (6 Digit)
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    pattern="\d{6}"
+                    maxLength={6}
+                    required
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                    placeholder="••••••"
+                    className="w-full pl-10 pr-4 py-3 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-center font-mono text-lg tracking-[0.5em] text-[#F6EDE6] placeholder-[#5C4A3F] focus:border-[#C68B59] outline-none transition"
+                  />
+                </div>
+                <p className="text-[11px] text-[#8A7263] mt-1.5">
+                  Belum punya PIN? Masuk sekali lewat tab <strong>OTP Email</strong> lalu atur PIN di dalam aplikasi.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading || pin.length !== 6 || !identifier.trim()}
+                className="w-full py-3 px-4 bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-50 text-[#140F0C] font-semibold text-sm rounded-2xl flex items-center justify-center gap-2 shadow-lg transition"
+              >
+                {loading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <>
+                    <span>Masuk dengan PIN</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+          ) : step === "email" ? (
             <form onSubmit={handleRequestOtp} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
@@ -153,7 +294,7 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
                   />
                 </div>
                 <p className="text-[11px] text-[#8A7263] mt-1.5">
-                  Email hanya digunakan untuk verifikasi OTP dan tidak ditampilkan ke pengguna lain.
+                  Email hanya untuk verifikasi OTP dan tidak ditampilkan ke pengguna lain.
                 </p>
               </div>
 

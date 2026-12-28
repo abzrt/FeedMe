@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
 
     const { data: existingUser } = await supabase
       .from("users")
-      .select("id, email, username, name, public_key")
+      .select("id, email, username, name, public_key, pin_hash")
       .eq("email", email)
       .maybeSingle();
 
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
         .from("users")
         .update(updatePayload)
         .eq("id", existingUser.id)
-        .select("id, email, username, name, public_key")
+        .select("id, email, username, name, public_key, pin_hash")
         .single();
       if (updErr) throw updErr;
       userRow = updated;
@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
           public_key: publicKey ?? null,
           updated_at: nowIso,
         })
-        .select("id, email, username, name, public_key")
+        .select("id, email, username, name, public_key, pin_hash")
         .single();
       if (crErr) throw crErr;
       userRow = created;
@@ -113,6 +113,7 @@ export async function POST(request: NextRequest) {
       username: (userRow!.username as string | null) ?? null,
       name: userRow!.name as string,
       publicKey: (userRow!.public_key as string | null) ?? null,
+      hasPin: Boolean(userRow!.pin_hash),
     };
 
     const token = await createSessionToken({ userId: user.id, email: user.email });

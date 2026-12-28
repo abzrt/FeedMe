@@ -21,6 +21,7 @@ export default function UsernameSetupModal({
 }: UsernameSetupModalProps) {
   const [username, setUsername] = useState("");
   const [name, setName] = useState(user.name || "");
+  const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -43,6 +44,7 @@ export default function UsernameSetupModal({
         body: JSON.stringify({
           username: cleanUsername,
           name: name.trim() || cleanUsername,
+          ...(pin.length === 6 ? { pin } : {}),
         }),
       });
       const data = await res.json();
@@ -139,6 +141,22 @@ export default function UsernameSetupModal({
               placeholder="Nama yang tampil di ruang chat"
               maxLength={40}
               className="w-full px-4 py-3 bg-[#140F0C] border border-[#3B2C23] focus:border-[#C68B59] rounded-2xl text-sm text-[#F6EDE6] placeholder-[#7B6558] outline-none transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
+              PIN Login Cepat (6 Digit){" "}
+              <span className="text-[#8A7263]">(opsional — agar login berikutnya tanpa OTP)</span>
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+              placeholder="••••••"
+              className="w-full px-4 py-3 bg-[#140F0C] border border-[#3B2C23] focus:border-[#C68B59] rounded-2xl text-center font-mono text-base tracking-[0.5em] text-[#F6EDE6] placeholder-[#5C4A3F] outline-none transition"
             />
           </div>
 

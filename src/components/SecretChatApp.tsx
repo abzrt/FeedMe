@@ -1212,7 +1212,7 @@ export default function SecretChatApp({
                   <select
                     value={ttlSeconds}
                     onChange={(e) => handleTtlChange(Number(e.target.value))}
-                    className="bg-transparent text-xs outline-none cursor-pointer"
+                    className="bg-transparent border-0 ring-0 text-xs outline-none focus:outline-none focus-visible:outline-none cursor-pointer"
                     title="Timer pesan menghilang otomatis"
                   >
                     {TTL_OPTIONS.map((opt) => (

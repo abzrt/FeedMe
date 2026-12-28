@@ -50,7 +50,9 @@ body {
 input:focus,
 input:focus-visible,
 textarea:focus,
-textarea:focus-visible {
+textarea:focus-visible,
+select:focus,
+select:focus-visible {
   outline: none !important;
   box-shadow: none;
 }

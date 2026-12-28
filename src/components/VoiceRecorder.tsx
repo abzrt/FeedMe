@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Mic, Square, Trash2, Send } from "lucide-react";
+import { Mic, Trash2, Send } from "lucide-react";
 
 interface VoiceRecorderProps {
   disabled?: boolean;
@@ -113,32 +113,35 @@ export default function VoiceRecorder({
     return (
       <div
         style={{ borderColor: accent }}
-        className="flex items-center gap-2 bg-black/70 border px-3 py-1.5 rounded-full shadow-md"
+        className="flex-1 w-full flex items-center justify-between gap-3 bg-white/[0.08] border px-3 py-1.5 rounded-full"
       >
-        <span
-          style={{ backgroundColor: accent }}
-          className="w-2.5 h-2.5 rounded-full animate-pulse"
-        />
-        <span className="font-tabular text-xs text-white min-w-[36px]">
-          {formatSec(seconds)}
-        </span>
         <button
           type="button"
           onClick={cancelRecording}
-          className="p-1.5 rounded-full text-white/60 hover:text-rose-400 hover:bg-white/10 transition"
-          title="Batal rekaman"
+          aria-label="Batal rekaman"
+          className="w-8 h-8 rounded-full text-rose-400 hover:bg-white/10 active:scale-95 flex items-center justify-center transition shrink-0"
         >
           <Trash2 className="w-4 h-4" />
         </button>
+
+        <div className="flex items-center gap-2">
+          <span
+            style={{ backgroundColor: accent }}
+            className="w-2.5 h-2.5 rounded-full animate-pulse shrink-0"
+          />
+          <span className="font-tabular text-sm font-medium text-white">
+            {formatSec(seconds)}
+          </span>
+        </div>
+
         <button
           type="button"
           onClick={stopAndSend}
+          aria-label="Kirim Voice Note"
           style={{ backgroundColor: accent, color: accentText }}
-          className="p-1.5 rounded-full hover:brightness-110 transition flex items-center gap-1 text-xs px-2.5 font-semibold"
-          title="Kirim Voice Note terenkripsi"
+          className="w-8 h-8 rounded-full hover:brightness-110 active:scale-95 flex items-center justify-center transition shrink-0"
         >
-          <Square className="w-2.5 h-2.5 fill-current" />
-          <Send className="w-3.5 h-3.5" />
+          <Send className="w-4 h-4" />
         </button>
       </div>
     );

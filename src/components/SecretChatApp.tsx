@@ -114,6 +114,7 @@ export default function SecretChatApp({
 
   const [textInput, setTextInput] = useState("");
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [isRecordingVn, setIsRecordingVn] = useState(false);
   const [ttlSeconds, setTtlSeconds] = useState<number>(0);
   const [peerTyping, setPeerTyping] = useState<null | "typing" | "recording">(null);
 
@@ -1392,61 +1393,65 @@ export default function SecretChatApp({
                   className="hidden"
                 />
 
-                {/* Tombol + Galeri & Kamera Pill */}
-                <button
-                  type="button"
-                  disabled={!sharedKey || uploadingMedia}
-                  onClick={() => fileInputRef.current?.click()}
-                  style={{ color: theme.text }}
-                  className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.16] active:scale-95 disabled:opacity-40 flex items-center justify-center transition shrink-0"
-                  title="Pilih Foto atau Video dari galeri"
-                >
-                  <Plus className="w-5 h-5" />
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!sharedKey || uploadingMedia}
-                  onClick={() => setShowCamera(true)}
-                  style={{ color: theme.text }}
-                  className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.16] active:scale-95 disabled:opacity-40 flex items-center justify-center transition shrink-0"
-                  title="Foto langsung dari kamera"
-                >
-                  <Camera className="w-[18px] h-[18px]" />
-                </button>
-
-                {/* Pill Input iMessage dengan Tombol Panah Kirim di Dalam */}
-                <div className="flex-1 flex items-center gap-1.5 bg-white/[0.06] border border-white/[0.14] focus-within:border-white/30 rounded-full pl-4 pr-1.5 py-1 transition">
-                  <input
-                    type="text"
-                    disabled={!sharedKey}
-                    value={textInput}
-                    onChange={(e) => handleTypingChange(e.target.value)}
-                    placeholder={
-                      uploadingMedia
-                        ? "Mengenkripsi media..."
-                        : sharedKey
-                          ? "Message"
-                          : "Menunggu kunci E2EE..."
-                    }
-                    className="flex-1 bg-transparent border-0 ring-0 py-1.5 text-[15px] placeholder:opacity-45 outline-none focus:outline-none focus-visible:outline-none disabled:opacity-50"
-                  />
-
-                  {textInput.trim().length > 0 && (
+                {/* Tombol + Galeri, Kamera, & Input disembunyikan saat merekam VN agar tidak overlap */}
+                {!isRecordingVn && (
+                  <>
                     <button
-                      type="submit"
-                      disabled={!sharedKey}
-                      style={{
-                        backgroundColor: theme.accent,
-                        color: theme.accentText,
-                      }}
-                      className="w-8 h-8 rounded-full disabled:opacity-40 flex items-center justify-center transition shrink-0 hover:brightness-110 active:scale-90"
-                      title="Kirim pesan"
+                      type="button"
+                      disabled={!sharedKey || uploadingMedia}
+                      onClick={() => fileInputRef.current?.click()}
+                      style={{ color: theme.text }}
+                      className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.16] active:scale-95 disabled:opacity-40 flex items-center justify-center transition shrink-0"
+                      title="Pilih Foto atau Video dari galeri"
                     >
-                      <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                      <Plus className="w-5 h-5" />
                     </button>
-                  )}
-                </div>
+
+                    <button
+                      type="button"
+                      disabled={!sharedKey || uploadingMedia}
+                      onClick={() => setShowCamera(true)}
+                      style={{ color: theme.text }}
+                      className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.16] active:scale-95 disabled:opacity-40 flex items-center justify-center transition shrink-0"
+                      title="Foto langsung dari kamera"
+                    >
+                      <Camera className="w-[18px] h-[18px]" />
+                    </button>
+
+                    {/* Pill Input iMessage dengan Tombol Panah Kirim di Dalam */}
+                    <div className="flex-1 min-w-0 flex items-center gap-1.5 bg-white/[0.06] border border-white/[0.14] focus-within:border-white/30 rounded-full pl-4 pr-1.5 py-1 transition">
+                      <input
+                        type="text"
+                        disabled={!sharedKey}
+                        value={textInput}
+                        onChange={(e) => handleTypingChange(e.target.value)}
+                        placeholder={
+                          uploadingMedia
+                            ? "Mengenkripsi media..."
+                            : sharedKey
+                              ? "Message"
+                              : "Menunggu kunci E2EE..."
+                        }
+                        className="flex-1 min-w-0 bg-transparent border-0 ring-0 py-1.5 text-[15px] placeholder:opacity-45 outline-none focus:outline-none focus-visible:outline-none disabled:opacity-50"
+                      />
+
+                      {textInput.trim().length > 0 && (
+                        <button
+                          type="submit"
+                          disabled={!sharedKey}
+                          style={{
+                            backgroundColor: theme.accent,
+                            color: theme.accentText,
+                          }}
+                          className="w-8 h-8 rounded-full disabled:opacity-40 flex items-center justify-center transition shrink-0 hover:brightness-110 active:scale-90"
+                          title="Kirim pesan"
+                        >
+                          <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
 
                 {textInput.trim().length === 0 && (
                   <VoiceRecorder
@@ -1454,6 +1459,7 @@ export default function SecretChatApp({
                     accent={theme.accent}
                     accentText={theme.accentText}
                     onRecordingStateChange={(rec) => {
+                      setIsRecordingVn(rec);
                       channelRef.current?.send({
                         type: "broadcast",
                         event: "typing",

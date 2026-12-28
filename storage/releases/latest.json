@@ -1,10 +1,10 @@
 {
   "appName": "FeedMe",
-  "versionCode": 6,
-  "versionName": "1.2.2",
-  "apkFilename": "FeedMe-v1.2.2-b6.apk",
-  "sha256": "aa6536d3029a78554404bd3179d95490b2aefbcd1513c7dc6a1717488b3dd2dc",
-  "changelog": "Perbaikan background auto-update (redirect 302 GitHub Releases, live dialog install, dan WorkManager REPLACE)",
+  "versionCode": 7,
+  "versionName": "1.3.0",
+  "apkFilename": "FeedMe-v1.3.0-b7.apk",
+  "sha256": "c7ed190aea6c1a6f71a5ceeda2bb7675697ea5783736f905940e0f4b86ac9eee",
+  "changelog": "4 pilihan tema, kamera foto langsung di chat (izin CAMERA native), Optimistic UI 0ms, dan Supabase Realtime <100ms",
   "mandatory": false,
-  "releasedAt": "2026-12-28T16:23:51.797Z"
+  "releasedAt": "2026-12-28T16:55:23.801Z"
 }

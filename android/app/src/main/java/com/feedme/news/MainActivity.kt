@@ -52,11 +52,11 @@ class MainActivity : AppCompatActivity() {
         filePathCallback = null
     }
 
-    private val micPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+    private val webPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
         val req = pendingWebPermissionRequest ?: return@registerForActivityResult
-        if (granted) {
+        if (results.values.all { it }) {
             req.grant(req.resources)
         } else {
             req.deny()
@@ -154,20 +154,22 @@ class MainActivity : AppCompatActivity() {
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
-                val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                if (wantsAudio) {
-                    val hasMic = ContextCompat.checkSelfPermission(
-                        this@MainActivity,
-                        Manifest.permission.RECORD_AUDIO
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (hasMic) {
-                        request.grant(request.resources)
-                    } else {
-                        pendingWebPermissionRequest = request
-                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                } else {
+                val needed = mutableListOf<String>()
+                if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) &&
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    needed.add(Manifest.permission.RECORD_AUDIO)
+                }
+                if (request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE) &&
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    needed.add(Manifest.permission.CAMERA)
+                }
+                if (needed.isEmpty()) {
                     request.grant(request.resources)
+                } else {
+                    pendingWebPermissionRequest = request
+                    webPermissionLauncher.launch(needed.toTypedArray())
                 }
             }
 

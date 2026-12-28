@@ -61,7 +61,7 @@ const TTL_OPTIONS = [
   { label: "1 jam", value: 3600 },
 ];
 
-const THEME_STORAGE_KEY = "feedme_theme_v1";
+const THEME_STORAGE_KEY = "feedme_theme_v2";
 
 function getInitials(name?: string | null): string {
   if (!name) return "?";

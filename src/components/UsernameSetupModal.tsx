@@ -41,7 +41,7 @@ export default function UsernameSetupModal({
     setLoading(true);
     try {
       if (typeof window !== "undefined") {
-        localStorage.setItem("feedme_theme_v1", selectedTheme);
+        localStorage.setItem("feedme_theme_v2", selectedTheme);
       }
 
       const res = await fetch("/api/auth/me", {

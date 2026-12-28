@@ -27,7 +27,23 @@ object UpdateManager {
     private const val KEY_PENDING_VERSION_CODE = "pending_version_code"
     private const val KEY_PENDING_VERSION_NAME = "pending_version_name"
     private const val KEY_PENDING_CHANGELOG = "pending_changelog"
+    private const val KEY_SERVER_URL = "custom_server_url"
     private const val APK_FILE_NAME = "feedme-update.apk"
+
+    fun getServerUrl(context: Context): String {
+        val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SERVER_URL, null)
+            ?.trim()
+            ?.trimEnd('/')
+        return if (!saved.isNullOrBlank()) saved else BuildConfig.SERVER_URL.trimEnd('/')
+    }
+
+    fun setServerUrl(context: Context, url: String) {
+        val normalized = url.trim().trimEnd('/')
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_SERVER_URL, normalized)
+            .apply()
+    }
 
     private fun getApkFile(context: Context): File {
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
@@ -40,7 +56,7 @@ object UpdateManager {
      * Mengunduh APK baru secara senyap tanpa membuka browser dan memverifikasi SHA-256.
      */
     fun checkAndDownloadInBackground(context: Context): PendingUpdate? {
-        val baseUrl = BuildConfig.SERVER_URL.trimEnd('/')
+        val baseUrl = getServerUrl(context)
         val releaseUrl = URL("$baseUrl/api/app/release")
 
         val conn = (releaseUrl.openConnection() as HttpURLConnection).apply {

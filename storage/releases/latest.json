@@ -1,10 +1,10 @@
 {
   "appName": "FeedMe",
-  "versionCode": 2,
-  "versionName": "1.1.0",
-  "apkFilename": "FeedMe-v1.1.0-b2.apk",
-  "sha256": "c5a3d7a0125338f23c5a73f110511f24dd685d1240eb99a3ea5866a6ac950250",
-  "changelog": "Desain WhatsApp Brown, wajib @username, pencarian teman via @username, dan background auto-update Build #2",
+  "versionCode": 3,
+  "versionName": "1.1.1",
+  "apkFilename": "FeedMe-v1.1.1-b3.apk",
+  "sha256": "1dacf284f32e21ee6c3dc6a68c7a07e43f39f13e75ddb50b55782d405f527ee1",
+  "changelog": "Perbaikan blank putih di HP fisik, fallback offline FeedMe Berita, dan pengaturan URL server dari dalam aplikasi",
   "mandatory": false,
-  "releasedAt": "2026-12-28T15:36:13.634Z"
+  "releasedAt": "2026-12-28T15:45:38.619Z"
 }

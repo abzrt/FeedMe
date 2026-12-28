@@ -4,7 +4,7 @@ plugins {
 }
 
 val feedMeServerUrl: String = (project.findProperty("FEEDME_SERVER_URL") as String?)
-    ?: "http://10.0.2.2:3000"
+    ?: "http://192.168.100.27:3000"
 
 android {
     namespace = "com.feedme.news"
@@ -14,8 +14,8 @@ android {
         applicationId = "com.feedme.news"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0-build.2"
+        versionCode = 3
+        versionName = "1.1.1-build.3"
 
         buildConfigField("String", "SERVER_URL", "\"$feedMeServerUrl\"")
     }

@@ -24,10 +24,41 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const SITE_URL = "https://feedme-chat.vercel.app";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "FeedMe — Berita & Feed Harian",
   description:
-    "FeedMe menyajikan berita terkini, teknologi, bisnis, olahraga, dan liputan utama hari ini.",
+    "FeedMe menyajikan berita terkini Indonesia, teknologi, bisnis, olahraga, dan liputan utama hari ini.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    url: SITE_URL,
+    title: "FeedMe — Berita & Feed Harian",
+    description:
+      "Liputan berita terkini Indonesia, teknologi, bisnis, olahraga, dan hiburan dalam satu feed harian.",
+    siteName: "FeedMe Berita",
+    locale: "id_ID",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "FeedMe — Berita & Feed Harian",
+    description:
+      "Liputan berita terkini Indonesia, teknologi, bisnis, olahraga, dan hiburan dalam satu feed harian.",
+  },
+};
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "FeedMe Berita",
+  url: SITE_URL,
+  inLanguage: "id-ID",
+  description:
+    "Portal agregator berita harian Indonesia untuk liputan utama, teknologi, bisnis, olahraga, dan hiburan.",
 };
 
 export default function RootLayout({
@@ -40,7 +71,13 @@ export default function RootLayout({
       lang="id"
       className={`${instrumentSans.variable} ${newsreader.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+        {children}
+      </body>
     </html>
   );
 }

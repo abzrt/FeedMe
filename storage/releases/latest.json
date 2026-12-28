@@ -1,10 +1,10 @@
 {
   "appName": "FeedMe",
-  "versionCode": 4,
-  "versionName": "1.2.0",
-  "apkFilename": "FeedMe-v1.2.0-b4.apk",
-  "sha256": "6e9e25697453299c55c41a8bf3a0cd09331cfcc2e00cc8daed34f4b8264884e1",
-  "changelog": "Terhubung langsung ke server cloud HTTPS Vercel + Supabase + Vercel Blob untuk chat jarak jauh 24 jam",
+  "versionCode": 5,
+  "versionName": "1.2.1",
+  "apkFilename": "FeedMe-v1.2.1-b5.apk",
+  "sha256": "5efd7c56db8dba91c3a03455d96152b4946d2b8cd2556e39d28f2711ec57fbb5",
+  "changelog": "Perbaikan overlap status bar, navigation bar, notch, dan keyboard di Android 15",
   "mandatory": false,
-  "releasedAt": "2026-12-28T15:59:38.290Z"
+  "releasedAt": "2026-12-28T16:18:43.124Z"
 }

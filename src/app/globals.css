@@ -41,10 +41,18 @@ body {
   background: color-mix(in srgb, var(--fm-accent) 55%, transparent);
 }
 
-/* Accessible focus-visible ring */
+/* Accessible focus-visible ring (tanpa kotak persegi di dalam kolom input) */
 *:focus-visible {
   outline: 2px solid var(--fm-accent);
   outline-offset: 2px;
+}
+
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible {
+  outline: none !important;
+  box-shadow: none;
 }
 
 /* Motion language: Settle like ink */

@@ -1429,7 +1429,7 @@ export default function SecretChatApp({
                           ? "Message"
                           : "Menunggu kunci E2EE..."
                     }
-                    className="flex-1 bg-transparent py-1.5 text-[15px] placeholder:opacity-45 outline-none disabled:opacity-50"
+                    className="flex-1 bg-transparent border-0 ring-0 py-1.5 text-[15px] placeholder:opacity-45 outline-none focus:outline-none focus-visible:outline-none disabled:opacity-50"
                   />
 
                   {textInput.trim().length > 0 && (

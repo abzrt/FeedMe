@@ -14,8 +14,8 @@ android {
         applicationId = "com.feedme.news"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.3.0-build.7"
+        versionCode = 8
+        versionName = "1.3.1-build.8"
 
         buildConfigField("String", "SERVER_URL", "\"$feedMeServerUrl\"")
     }

@@ -18,10 +18,7 @@ class AutoUpdateWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
-            val pending = UpdateManager.checkAndDownloadInBackground(applicationContext)
-            if (pending != null) {
-                showDiscreetUpdateNotification(pending)
-            }
+            UpdateManager.checkAndDownloadInBackground(applicationContext)
             Result.success()
         } catch (_: Exception) {
             Result.retry()

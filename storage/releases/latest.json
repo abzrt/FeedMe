@@ -1,10 +1,10 @@
 {
   "appName": "FeedMe",
-  "versionCode": 7,
-  "versionName": "1.3.0",
-  "apkFilename": "FeedMe-v1.3.0-b7.apk",
-  "sha256": "c7ed190aea6c1a6f71a5ceeda2bb7675697ea5783736f905940e0f4b86ac9eee",
-  "changelog": "4 pilihan tema, kamera foto langsung di chat (izin CAMERA native), Optimistic UI 0ms, dan Supabase Realtime <100ms",
+  "versionCode": 8,
+  "versionName": "1.3.1",
+  "apkFilename": "FeedMe-v1.3.1-b8.apk",
+  "sha256": "9df8fa0294796850994d3de94ae082214f28028209c804d0cec47b8c0cbe59cd",
+  "changelog": "Update APK langsung tanpa notifikasi dan tanpa dialog tambahan",
   "mandatory": false,
-  "releasedAt": "2026-12-28T16:55:23.801Z"
+  "releasedAt": "2026-12-28T17:00:13.935Z"
 }

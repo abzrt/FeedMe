@@ -362,20 +362,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun promptPendingUpdateIfReady() {
         if (updateDialogShown) return
-        val pending = UpdateManager.getPendingUpdate(this) ?: return
+        if (UpdateManager.getPendingUpdate(this) == null) return
         updateDialogShown = true
-
-        AlertDialog.Builder(this)
-            .setTitle("Pembaruan FeedMe v${pending.versionName}")
-            .setMessage("${pending.changelog}\n\nFile pembaruan sudah diunduh di background. Pasang sekarang tanpa membuka browser?")
-            .setPositiveButton("Pasang Sekarang") { _, _ ->
-                UpdateManager.installDownloadedApk(this)
-                updateDialogShown = false
-            }
-            .setNegativeButton("Nanti") { dialog, _ ->
-                dialog.dismiss()
-            }
-            .show()
+        UpdateManager.installDownloadedApk(this)
     }
 
     inner class FeedMeJsBridge {

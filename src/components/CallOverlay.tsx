@@ -256,7 +256,12 @@ export default function CallOverlay({
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            sampleRate: 48000,
+          },
           video: type === "video" ? { facingMode: "user" } : false,
         });
         if (cancelled) {
@@ -429,7 +434,12 @@ export default function CallOverlay({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          sampleRate: 48000,
+        },
         video: callType === "video" ? { facingMode: "user" } : false,
       });
       localStreamRef.current = stream;

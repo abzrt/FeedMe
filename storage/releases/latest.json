@@ -1,0 +1,10 @@
+{
+  "appName": "FeedMe",
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "apkFilename": "FeedMe-v1.0.0.apk",
+  "sha256": "c4a2a26fd29f4146b3475a3f512504f13cf1df78ff136c74a515f3f0052e9095",
+  "changelog": "Rilis awal FeedMe Android dengan background auto-update",
+  "mandatory": false,
+  "releasedAt": "2026-12-28T15:23:53.435Z"
+}

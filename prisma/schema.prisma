@@ -1,0 +1,82 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String       @id @default(cuid())
+  email       String       @unique
+  name        String
+  publicKey   String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  memberships RoomMember[]
+  messages    Message[]
+}
+
+model OtpCode {
+  id        String   @id @default(cuid())
+  email     String
+  codeHash  String
+  attempts  Int      @default(0)
+  used      Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+model Room {
+  id         String       @id @default(cuid())
+  inviteCode String       @unique
+  defaultTtl Int          @default(0)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  members    RoomMember[]
+  messages   Message[]
+}
+
+model RoomMember {
+  id       String   @id @default(cuid())
+  roomId   String
+  userId   String
+  joinedAt DateTime @default(now())
+  room     Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+}
+
+model MediaFile {
+  id         String   @id @default(cuid())
+  storageKey String   @unique
+  mimeType   String
+  iv         String
+  size       Int
+  duration   Float?
+  createdAt  DateTime @default(now())
+  message    Message?
+}
+
+model Message {
+  id         String     @id @default(cuid())
+  roomId     String
+  senderId   String
+  type       String     @default("text") // text | image | audio | video
+  ciphertext String
+  iv         String
+  mediaId    String?    @unique
+  ttlSeconds Int        @default(0)
+  expiresAt  DateTime?
+  createdAt  DateTime   @default(now())
+  room       Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender     User       @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  media      MediaFile? @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+
+  @@index([roomId, createdAt])
+  @@index([expiresAt])
+}

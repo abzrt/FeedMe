@@ -39,7 +39,7 @@ class FeedMeApp : Application() {
 
         WorkManager.getInstance(this).enqueueUniqueWork(
             "feedme_startup_auto_update",
-            ExistingWorkPolicy.KEEP,
+            ExistingWorkPolicy.REPLACE,
             immediateWork
         )
     }

@@ -30,6 +30,41 @@ object UpdateManager {
     private const val KEY_SERVER_URL = "custom_server_url"
     private const val APK_FILE_NAME = "feedme-update.apk"
 
+    @Volatile
+    var onUpdateReadyListener: ((PendingUpdate) -> Unit)? = null
+
+    private fun openConnectionFollowingRedirects(
+        startUrl: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
+    ): HttpURLConnection {
+        var currentUrl = startUrl
+        repeat(6) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                setRequestProperty("User-Agent", "FeedMeAndroid/${BuildConfig.VERSION_NAME}")
+            }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_MOVED_PERM ||
+                code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                code == HttpURLConnection.HTTP_SEE_OTHER ||
+                code == 307 ||
+                code == 308
+            ) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) return conn
+                currentUrl = URL(URL(currentUrl), location).toString()
+            } else {
+                return conn
+            }
+        }
+        throw IllegalStateException("Too many redirects for $startUrl")
+    }
+
     fun getServerUrl(context: Context): String {
         val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_SERVER_URL, null)
@@ -57,13 +92,7 @@ object UpdateManager {
      */
     fun checkAndDownloadInBackground(context: Context): PendingUpdate? {
         val baseUrl = getServerUrl(context)
-        val releaseUrl = URL("$baseUrl/api/app/release")
-
-        val conn = (releaseUrl.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 10_000
-            readTimeout = 15_000
-        }
+        val conn = openConnectionFollowingRedirects("$baseUrl/api/app/release", 10_000, 15_000)
 
         val responseJson = try {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
@@ -90,11 +119,12 @@ object UpdateManager {
         val existing = getPendingUpdate(context)
         if (existing != null && existing.versionCode == remoteVersionCode) {
             if (expectedSha256.isBlank() || sha256Of(targetFile) == expectedSha256) {
+                onUpdateReadyListener?.invoke(existing)
                 return existing
             }
         }
 
-        // Unduh APK langsung ke penyimpanan lokal aplikasi (tanpa browser)
+        // Unduh APK langsung ke penyimpanan lokal aplikasi (mengikuti redirect GitHub Releases, tanpa browser)
         val fullApkUrl = if (apkUrlPath.startsWith("http")) {
             apkUrlPath
         } else {
@@ -102,11 +132,7 @@ object UpdateManager {
         }
 
         val tmpFile = File(targetFile.parentFile, "$APK_FILE_NAME.tmp")
-        val downloadConn = (URL(fullApkUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 15_000
-            readTimeout = 60_000
-        }
+        val downloadConn = openConnectionFollowingRedirects(fullApkUrl, 15_000, 90_000)
 
         try {
             if (downloadConn.responseCode != HttpURLConnection.HTTP_OK) return null
@@ -141,12 +167,14 @@ object UpdateManager {
             .putString(KEY_PENDING_CHANGELOG, changelog)
             .apply()
 
-        return PendingUpdate(
+        val pending = PendingUpdate(
             versionCode = remoteVersionCode,
             versionName = remoteVersionName,
             changelog = changelog,
             apkFile = targetFile
         )
+        onUpdateReadyListener?.invoke(pending)
+        return pending
     }
 
     fun getPendingUpdate(context: Context): PendingUpdate? {

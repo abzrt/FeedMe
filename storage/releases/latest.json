@@ -1,10 +1,10 @@
 {
   "appName": "FeedMe",
-  "versionCode": 5,
-  "versionName": "1.2.1",
-  "apkFilename": "FeedMe-v1.2.1-b5.apk",
-  "sha256": "5efd7c56db8dba91c3a03455d96152b4946d2b8cd2556e39d28f2711ec57fbb5",
-  "changelog": "Perbaikan overlap status bar, navigation bar, notch, dan keyboard di Android 15",
+  "versionCode": 6,
+  "versionName": "1.2.2",
+  "apkFilename": "FeedMe-v1.2.2-b6.apk",
+  "sha256": "aa6536d3029a78554404bd3179d95490b2aefbcd1513c7dc6a1717488b3dd2dc",
+  "changelog": "Perbaikan background auto-update (redirect 302 GitHub Releases, live dialog install, dan WorkManager REPLACE)",
   "mandatory": false,
-  "releasedAt": "2026-12-28T16:18:43.124Z"
+  "releasedAt": "2026-12-28T16:23:51.797Z"
 }

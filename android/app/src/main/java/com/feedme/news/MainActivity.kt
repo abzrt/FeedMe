@@ -204,9 +204,26 @@ class MainActivity : AppCompatActivity() {
 
         loadFeedMeServer()
 
+        UpdateManager.onUpdateReadyListener = {
+            runOnUiThread {
+                promptPendingUpdateIfReady()
+            }
+        }
+        WorkManager.getInstance(this).enqueueUniqueWork(
+            "feedme_startup_auto_update",
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<AutoUpdateWorker>().build()
+        )
+
         if (intent?.getBooleanExtra("trigger_install_update", false) == true) {
             UpdateManager.installDownloadedApk(this)
         }
+    }
+
+    override fun onDestroy() {
+        UpdateManager.onUpdateReadyListener = null
+        cancelLoadTimeout()
+        super.onDestroy()
     }
 
     private fun loadFeedMeServer() {

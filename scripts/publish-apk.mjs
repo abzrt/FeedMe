@@ -40,7 +40,7 @@ const manifest = {
   versionName: versionNameArg,
   apkFilename,
   sha256,
-  changelog: changelogArg || `Pembaruan FeedMe v${versionNameArg}`,
+  changelog: `FeedMe v${versionNameArg}`,
   mandatory: false,
   releasedAt: new Date().toISOString(),
 };

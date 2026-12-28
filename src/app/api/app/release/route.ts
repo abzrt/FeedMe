@@ -70,7 +70,7 @@ export async function GET() {
           apkFilename: apkAsset.name,
           apkUrl: apkAsset.browser_download_url,
           sha256: parseSha256(bodyText),
-          changelog: bodyText || `Pembaruan FeedMe ${tag}`,
+          changelog: `FeedMe v${versionName}`,
           mandatory: false,
           releasedAt: String(gh.published_at || new Date().toISOString()),
         };

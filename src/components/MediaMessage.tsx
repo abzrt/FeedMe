@@ -9,12 +9,16 @@ interface MediaMessageProps {
   type: "image" | "audio" | "video";
   media: MediaMeta;
   sharedKey: CryptoKey | null;
+  accent?: string;
+  surface?: string;
 }
 
 export default function MediaMessage({
   type,
   media,
   sharedKey,
+  accent = "#DC2626",
+  surface = "#242424",
 }: MediaMessageProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -76,8 +80,8 @@ export default function MediaMessage({
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-xs text-[#D8C5B6] py-2">
-        <Loader2 className="w-4 h-4 animate-spin text-[#E2B07E]" />
+      <div className="flex items-center gap-2 text-xs text-white/80 py-2">
+        <Loader2 style={{ color: accent }} className="w-4 h-4 animate-spin" />
         <span>
           Mendekripsi {type === "audio" ? "Voice Note" : type === "video" ? "Video" : "Foto"}...
         </span>
@@ -97,7 +101,10 @@ export default function MediaMessage({
   if (type === "audio") {
     return (
       <div className="flex flex-col gap-1.5 min-w-[230px]">
-        <div className="flex items-center gap-1.5 text-[11px] text-[#E2B07E] font-medium">
+        <div
+          style={{ color: accent }}
+          className="flex items-center gap-1.5 text-[11px] font-medium"
+        >
           <Mic className="w-3.5 h-3.5" />
           <span>
             Voice Note E2EE
@@ -107,7 +114,8 @@ export default function MediaMessage({
         <audio
           controls
           src={objectUrl}
-          className="w-full h-9 accent-[#C68B59]"
+          style={{ accentColor: accent }}
+          className="w-full h-9"
         />
       </div>
     );
@@ -116,7 +124,10 @@ export default function MediaMessage({
   if (type === "image") {
     return (
       <>
-        <div className="relative rounded-xl overflow-hidden max-w-[280px] bg-[#140F0C]">
+        <div
+          style={{ backgroundColor: surface }}
+          className="relative rounded-2xl overflow-hidden max-w-[280px]"
+        >
           <img
             src={objectUrl}
             alt="Foto terenkripsi"
@@ -138,8 +149,8 @@ export default function MediaMessage({
               onClick={() => setRevealed(true)}
               className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-white bg-black/35 hover:bg-black/50 transition"
             >
-              <Eye className="w-5 h-5 text-[#DC2626]" />
-              <span className="text-xs font-medium px-3 py-1 rounded-full bg-[#181818]/90 border border-white/15">
+              <Eye style={{ color: accent }} className="w-5 h-5" />
+              <span className="text-xs font-medium px-3 py-1 rounded-full bg-black/75 border border-white/15">
                 Ketuk untuk lihat foto
               </span>
             </button>
@@ -208,16 +219,20 @@ export default function MediaMessage({
   }
 
   return (
-    <div className="relative rounded-xl overflow-hidden max-w-[300px] bg-[#140F0C]">
+    <div
+      style={{ backgroundColor: surface }}
+      className="relative rounded-2xl overflow-hidden max-w-[300px]"
+    >
       {!revealed ? (
         <button
           type="button"
           onClick={() => setRevealed(true)}
-          className="w-64 h-40 flex flex-col items-center justify-center gap-2 bg-[#231A15] hover:bg-[#2F231B] text-[#F6EDE6] transition p-4"
+          style={{ backgroundColor: surface }}
+          className="w-64 h-40 flex flex-col items-center justify-center gap-2 hover:brightness-110 text-white transition p-4"
         >
-          <Film className="w-7 h-7 text-[#E2B07E]" />
+          <Film style={{ color: accent }} className="w-7 h-7" />
           <span className="text-xs font-medium">Ketuk untuk putar Video E2EE</span>
-          <span className="text-[11px] text-[#B79F8E]">
+          <span className="text-[11px] opacity-70">
             {(media.size / (1024 * 1024)).toFixed(2)} MB
           </span>
         </button>

@@ -4,11 +4,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { Camera, RefreshCw, Send, X, RotateCcw } from "lucide-react";
 
 interface CameraCaptureModalProps {
+  accent?: string;
+  accentText?: string;
   onClose: () => void;
   onCapture: (blob: Blob) => Promise<void>;
 }
 
 export default function CameraCaptureModal({
+  accent = "#DC2626",
+  accentText = "#FFFFFF",
   onClose,
   onCapture,
 }: CameraCaptureModalProps) {
@@ -206,7 +210,8 @@ export default function CameraCaptureModal({
               type="button"
               disabled={sending}
               onClick={handleSend}
-              className="px-6 py-3 rounded-full bg-[#C68B59] hover:bg-[#D69E6B] disabled:opacity-50 text-[#140F0C] text-sm font-semibold flex items-center gap-2 shadow-lg transition"
+              style={{ backgroundColor: accent, color: accentText }}
+              className="px-6 py-3 rounded-full hover:brightness-110 disabled:opacity-50 text-sm font-semibold flex items-center gap-2 shadow-lg transition"
             >
               <Send className="w-4 h-4" />
               <span>{sending ? "Mengenkripsi..." : "Kirim Foto"}</span>

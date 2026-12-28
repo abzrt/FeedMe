@@ -5,12 +5,16 @@ import { Mic, Square, Trash2, Send } from "lucide-react";
 
 interface VoiceRecorderProps {
   disabled?: boolean;
+  accent?: string;
+  accentText?: string;
   onRecordingStateChange?: (recording: boolean) => void;
   onSendVoiceNote: (blob: Blob, mimeType: string, durationSec: number) => Promise<void>;
 }
 
 export default function VoiceRecorder({
   disabled,
+  accent = "#DC2626",
+  accentText = "#FFFFFF",
   onRecordingStateChange,
   onSendVoiceNote,
 }: VoiceRecorderProps) {
@@ -107,15 +111,21 @@ export default function VoiceRecorder({
 
   if (recording) {
     return (
-      <div className="flex items-center gap-2 bg-[#2A0E0E] border border-[#DC2626]/50 px-3 py-1.5 rounded-full shadow-md">
-        <span className="w-2.5 h-2.5 rounded-full bg-[#DC2626] animate-pulse" />
+      <div
+        style={{ borderColor: accent }}
+        className="flex items-center gap-2 bg-black/70 border px-3 py-1.5 rounded-full shadow-md"
+      >
+        <span
+          style={{ backgroundColor: accent }}
+          className="w-2.5 h-2.5 rounded-full animate-pulse"
+        />
         <span className="font-tabular text-xs text-white min-w-[36px]">
           {formatSec(seconds)}
         </span>
         <button
           type="button"
           onClick={cancelRecording}
-          className="p-1.5 rounded-full text-[#A1A1AA] hover:text-rose-400 hover:bg-white/10 transition"
+          className="p-1.5 rounded-full text-white/60 hover:text-rose-400 hover:bg-white/10 transition"
           title="Batal rekaman"
         >
           <Trash2 className="w-4 h-4" />
@@ -123,7 +133,8 @@ export default function VoiceRecorder({
         <button
           type="button"
           onClick={stopAndSend}
-          className="p-1.5 rounded-full bg-white hover:bg-[#E5E5E5] text-[#111111] transition flex items-center gap-1 text-xs px-2.5 font-semibold"
+          style={{ backgroundColor: accent, color: accentText }}
+          className="p-1.5 rounded-full hover:brightness-110 transition flex items-center gap-1 text-xs px-2.5 font-semibold"
           title="Kirim Voice Note terenkripsi"
         >
           <Square className="w-2.5 h-2.5 fill-current" />
@@ -139,10 +150,11 @@ export default function VoiceRecorder({
         type="button"
         disabled={disabled}
         onClick={startRecording}
-        className="w-12 h-12 rounded-full bg-[#DC2626] hover:bg-[#EF4444] disabled:opacity-40 text-white flex items-center justify-center shadow-md active:scale-95 transition"
+        style={{ backgroundColor: accent, color: accentText }}
+        className="w-10 h-10 rounded-full hover:brightness-110 disabled:opacity-40 flex items-center justify-center shadow-md active:scale-95 transition"
         title="Rekam Voice Note (VN) terenkripsi"
       >
-        <Mic className="w-5 h-5" />
+        <Mic className="w-[18px] h-[18px]" />
       </button>
       {error && (
         <div className="absolute bottom-14 right-0 whitespace-nowrap bg-[#2B1A14] border border-rose-700/60 text-rose-200 text-xs px-3 py-1.5 rounded-xl shadow-lg">

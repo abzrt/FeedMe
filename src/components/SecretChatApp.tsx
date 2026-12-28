@@ -98,6 +98,12 @@ export default function SecretChatApp({
   });
   const theme = CHAT_THEMES[themeId];
 
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.style.setProperty("--fm-accent", theme.accent);
+    }
+  }, [theme.accent]);
+
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [sidebarSearch, setSidebarSearch] = useState("");
@@ -1292,6 +1298,8 @@ export default function SecretChatApp({
                               type={msg.type}
                               media={msg.media}
                               sharedKey={sharedKey}
+                              accent={theme.accent}
+                              surface={theme.surface}
                             />
                           )}
 
@@ -1443,6 +1451,8 @@ export default function SecretChatApp({
                 {textInput.trim().length === 0 && (
                   <VoiceRecorder
                     disabled={!sharedKey || uploadingMedia}
+                    accent={theme.accent}
+                    accentText={theme.accentText}
                     onRecordingStateChange={(rec) => {
                       channelRef.current?.send({
                         type: "broadcast",
@@ -1474,6 +1484,8 @@ export default function SecretChatApp({
       {/* MODAL KAMERA LANGSUNG */}
       {showCamera && (
         <CameraCaptureModal
+          accent={theme.accent}
+          accentText={theme.accentText}
           onClose={() => setShowCamera(false)}
           onCapture={(blob) =>
             sendEncryptedMedia(blob, "image", "image/jpeg", "Foto Langsung")

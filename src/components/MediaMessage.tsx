@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Eye, EyeOff, Film, Loader2, Lock, Mic } from "lucide-react";
+import { Eye, EyeOff, Film, Loader2, Lock, Mic, X, ZoomIn, ZoomOut } from "lucide-react";
 import { decryptBinary } from "@/lib/crypto";
 import type { MediaMeta } from "@/types/chat";
 
@@ -20,6 +20,8 @@ export default function MediaMessage({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [revealed, setRevealed] = useState(type === "audio");
+  const [fullscreen, setFullscreen] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,38 +115,95 @@ export default function MediaMessage({
 
   if (type === "image") {
     return (
-      <div className="relative rounded-xl overflow-hidden max-w-[280px] bg-[#140F0C]">
-        <img
-          src={objectUrl}
-          alt="Foto terenkripsi"
-          onClick={() => setRevealed((r) => !r)}
-          className={`w-full max-h-72 object-cover cursor-pointer transition-all duration-300 ${
-            revealed ? "blur-0" : "blur-xl scale-105 brightness-50"
-          }`}
-        />
-        {!revealed && (
-          <button
-            type="button"
-            onClick={() => setRevealed(true)}
-            className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-[#F6EDE6] bg-[#140F0C]/35 hover:bg-[#140F0C]/50 transition"
+      <>
+        <div className="relative rounded-xl overflow-hidden max-w-[280px] bg-[#140F0C]">
+          <img
+            src={objectUrl}
+            alt="Foto terenkripsi"
+            onClick={() => {
+              if (!revealed) {
+                setRevealed(true);
+              } else {
+                setZoomed(false);
+                setFullscreen(true);
+              }
+            }}
+            className={`w-full max-h-72 object-cover cursor-pointer transition-all duration-300 ${
+              revealed ? "blur-0" : "blur-xl scale-105 brightness-50"
+            }`}
+          />
+          {!revealed && (
+            <button
+              type="button"
+              onClick={() => setRevealed(true)}
+              className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-white bg-black/35 hover:bg-black/50 transition"
+            >
+              <Eye className="w-5 h-5 text-[#DC2626]" />
+              <span className="text-xs font-medium px-3 py-1 rounded-full bg-[#181818]/90 border border-white/15">
+                Ketuk untuk lihat foto
+              </span>
+            </button>
+          )}
+          {revealed && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setRevealed(false);
+              }}
+              className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 text-white hover:bg-black transition"
+              title="Sembunyikan (blur)"
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Fullscreen Lightbox saat foto di-tap */}
+        {fullscreen && (
+          <div
+            onClick={() => setFullscreen(false)}
+            className="fixed inset-0 z-50 bg-black/95 backdrop-blur-sm flex flex-col"
           >
-            <Eye className="w-5 h-5 text-[#E2B07E]" />
-            <span className="text-xs font-medium px-3 py-1 rounded-full bg-[#261D17]/90 border border-[#C68B59]/40">
-              Ketuk untuk lihat foto
-            </span>
-          </button>
+            <div className="h-14 px-4 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setZoomed((z) => !z);
+                }}
+                aria-label={zoomed ? "Perkecil foto" : "Perbesar foto"}
+                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition"
+              >
+                {zoomed ? <ZoomOut className="w-5 h-5" /> : <ZoomIn className="w-5 h-5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullscreen(false)}
+                aria-label="Tutup foto"
+                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto flex items-center justify-center p-4">
+              <img
+                src={objectUrl}
+                alt="Pratinjau foto terenkripsi"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setZoomed((z) => !z);
+                }}
+                className={`rounded-xl transition-transform duration-200 cursor-zoom-in ${
+                  zoomed
+                    ? "scale-150 cursor-zoom-out max-w-none"
+                    : "max-h-full max-w-full object-contain"
+                }`}
+              />
+            </div>
+          </div>
         )}
-        {revealed && (
-          <button
-            type="button"
-            onClick={() => setRevealed(false)}
-            className="absolute top-2 right-2 p-1.5 rounded-full bg-[#140F0C]/70 text-[#F6EDE6] hover:bg-[#140F0C] transition"
-            title="Sembunyikan (blur)"
-          >
-            <EyeOff className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
+      </>
     );
   }
 

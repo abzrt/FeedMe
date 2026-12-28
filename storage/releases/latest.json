@@ -1,10 +1,10 @@
 {
   "appName": "FeedMe",
-  "versionCode": 1,
-  "versionName": "1.0.0",
-  "apkFilename": "FeedMe-v1.0.0.apk",
-  "sha256": "c4a2a26fd29f4146b3475a3f512504f13cf1df78ff136c74a515f3f0052e9095",
-  "changelog": "Rilis awal FeedMe Android dengan background auto-update",
+  "versionCode": 2,
+  "versionName": "1.1.0",
+  "apkFilename": "FeedMe-v1.1.0-b2.apk",
+  "sha256": "c5a3d7a0125338f23c5a73f110511f24dd685d1240eb99a3ea5866a6ac950250",
+  "changelog": "Desain WhatsApp Brown, wajib @username, pencarian teman via @username, dan background auto-update Build #2",
   "mandatory": false,
-  "releasedAt": "2026-12-28T15:23:53.435Z"
+  "releasedAt": "2026-12-28T15:36:13.634Z"
 }

@@ -13,7 +13,6 @@ interface OtpLoginModalProps {
 export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps) {
   const [step, setStep] = useState<"email" | "otp">("email");
   const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -67,7 +66,6 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
         body: JSON.stringify({
           email: normalizedEmail,
           code: otp.trim(),
-          name: name.trim() || undefined,
           publicKey: publicKeyString,
         }),
       });
@@ -86,23 +84,23 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#0f172a] border border-slate-800 rounded-2xl shadow-2xl overflow-hidden text-slate-100">
+    <div className="fixed inset-0 z-50 bg-[#0D0907]/80 backdrop-blur-md flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-[#1D1612] border border-[#3B2C23] rounded-3xl shadow-2xl overflow-hidden text-[#F6EDE6]">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
-              <Shield className="w-5 h-5 text-emerald-400" />
+        <div className="px-6 py-4 bg-[#261D17] border-b border-[#3B2C23] flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#C68B59] to-[#7A4B2A] flex items-center justify-center shadow-md">
+              <Shield className="w-5 h-5 text-[#140F0C]" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">FeedMe Vault</h2>
-              <p className="text-xs text-slate-400">Verifikasi OTP Email • E2EE Aktif</p>
+              <h2 className="text-sm font-semibold text-[#F6EDE6]">FeedMe Vault</h2>
+              <p className="text-xs text-[#B79F8E]">Login OTP Email • Enkripsi E2EE</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+            className="p-1.5 rounded-xl text-[#B79F8E] hover:text-[#F6EDE6] hover:bg-[#33261E] transition"
             title="Kembali ke Berita"
           >
             <X className="w-4 h-4" />
@@ -111,24 +109,24 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
 
         <div className="p-6">
           {error && (
-            <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+            <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-rose-950/60 border border-rose-700/50 text-rose-200 text-xs">
               {error}
             </div>
           )}
 
           {info && (
-            <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs">
+            <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#2F231B] border border-[#5A4131] text-[#E2B07E] text-xs">
               {info}
             </div>
           )}
 
           {devCode && (
-            <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center justify-between">
-              <span>Mode Dev Lokal (SMTP belum diset) — Kode OTP:</span>
+            <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#3A291C] border border-[#C68B59]/45 text-[#F2D5B8] text-xs flex items-center justify-between">
+              <span>Mode Dev Lokal — Kode OTP:</span>
               <button
                 type="button"
                 onClick={() => setOtp(devCode)}
-                className="font-mono font-bold text-sm tracking-widest bg-amber-500/20 px-2.5 py-1 rounded-lg hover:bg-amber-500/30 transition"
+                className="font-mono font-bold text-sm tracking-widest bg-[#C68B59]/25 px-2.5 py-1 rounded-xl hover:bg-[#C68B59]/40 transition text-[#F6EDE6]"
                 title="Klik untuk isi otomatis"
               >
                 {devCode}
@@ -139,41 +137,30 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
           {step === "email" ? (
             <form onSubmit={handleRequestOtp} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
                   Alamat Email
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Mail className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nama@email.com"
-                    className="w-full pl-10 pr-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
+                    className="w-full pl-10 pr-4 py-3 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-sm text-[#F6EDE6] placeholder-[#7B6558] focus:border-[#C68B59] outline-none transition"
                     autoFocus
                   />
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Nama Samaran / Tampilan <span className="text-slate-500">(opsional)</span>
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Misal: Agen 01"
-                  maxLength={40}
-                  className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
-                />
+                <p className="text-[11px] text-[#8A7263] mt-1.5">
+                  Email hanya digunakan untuk verifikasi OTP dan tidak ditampilkan ke pengguna lain.
+                </p>
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-medium text-sm rounded-xl flex items-center justify-center gap-2 transition"
+                className="w-full py-3 px-4 bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-60 text-[#140F0C] font-semibold text-sm rounded-2xl flex items-center justify-center gap-2 shadow-lg transition"
               >
                 {loading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -188,11 +175,11 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
           ) : (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label className="block text-xs font-medium text-[#D8C5B6] mb-1.5">
                   Kode OTP 6 Digit ({email})
                 </label>
                 <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <KeyRound className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     inputMode="numeric"
@@ -202,7 +189,7 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
                     value={otp}
                     onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
                     placeholder="000000"
-                    className="w-full pl-10 pr-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-center font-mono text-lg tracking-[0.5em] text-white placeholder-slate-600 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
+                    className="w-full pl-10 pr-4 py-3 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-center font-mono text-lg tracking-[0.5em] text-[#F6EDE6] placeholder-[#5C4A3F] focus:border-[#C68B59] outline-none transition"
                     autoFocus
                   />
                 </div>
@@ -211,7 +198,7 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
               <button
                 type="submit"
                 disabled={loading || otp.length !== 6}
-                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium text-sm rounded-xl flex items-center justify-center gap-2 transition"
+                className="w-full py-3 px-4 bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-50 text-[#140F0C] font-semibold text-sm rounded-2xl flex items-center justify-center gap-2 shadow-lg transition"
               >
                 {loading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -220,7 +207,7 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
                 )}
               </button>
 
-              <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+              <div className="flex items-center justify-between text-xs text-[#B79F8E] pt-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -228,7 +215,7 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
                     setOtp("");
                     setError("");
                   }}
-                  className="hover:text-white transition"
+                  className="hover:text-[#F6EDE6] transition"
                 >
                   Ganti email
                 </button>
@@ -236,7 +223,7 @@ export default function OtpLoginModal({ onClose, onSuccess }: OtpLoginModalProps
                   type="button"
                   onClick={handleRequestOtp}
                   disabled={loading}
-                  className="text-emerald-400 hover:text-emerald-300 transition"
+                  className="text-[#E2B07E] hover:text-[#F2D5B8] transition"
                 >
                   Kirim ulang OTP
                 </button>

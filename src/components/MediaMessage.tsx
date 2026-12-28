@@ -74,16 +74,18 @@ export default function MediaMessage({
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-xs text-slate-300 py-2">
-        <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-        <span>Mendekripsi {type === "audio" ? "Voice Note" : type === "video" ? "Video" : "Foto"}...</span>
+      <div className="flex items-center gap-2 text-xs text-[#D8C5B6] py-2">
+        <Loader2 className="w-4 h-4 animate-spin text-[#E2B07E]" />
+        <span>
+          Mendekripsi {type === "audio" ? "Voice Note" : type === "video" ? "Video" : "Foto"}...
+        </span>
       </div>
     );
   }
 
   if (error || !objectUrl) {
     return (
-      <div className="flex items-center gap-2 text-xs text-rose-300 py-1.5">
+      <div className="flex items-center gap-2 text-xs text-rose-200 py-1.5">
         <Lock className="w-3.5 h-3.5 shrink-0" />
         <span>{error || "Menunggu kunci E2EE..."}</span>
       </div>
@@ -92,18 +94,18 @@ export default function MediaMessage({
 
   if (type === "audio") {
     return (
-      <div className="flex flex-col gap-1.5 min-w-[220px]">
-        <div className="flex items-center gap-1.5 text-[11px] text-emerald-300">
+      <div className="flex flex-col gap-1.5 min-w-[230px]">
+        <div className="flex items-center gap-1.5 text-[11px] text-[#E2B07E] font-medium">
           <Mic className="w-3.5 h-3.5" />
           <span>
-            Voice Note Terenkripsi
+            Voice Note E2EE
             {media.duration ? ` • ${Math.round(media.duration)}d` : ""}
           </span>
         </div>
         <audio
           controls
           src={objectUrl}
-          className="w-full h-9 accent-emerald-500"
+          className="w-full h-9 accent-[#C68B59]"
         />
       </div>
     );
@@ -111,7 +113,7 @@ export default function MediaMessage({
 
   if (type === "image") {
     return (
-      <div className="relative rounded-xl overflow-hidden max-w-[280px] bg-slate-950/60">
+      <div className="relative rounded-xl overflow-hidden max-w-[280px] bg-[#140F0C]">
         <img
           src={objectUrl}
           alt="Foto terenkripsi"
@@ -124,10 +126,10 @@ export default function MediaMessage({
           <button
             type="button"
             onClick={() => setRevealed(true)}
-            className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-white bg-black/25 hover:bg-black/35 transition"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-[#F6EDE6] bg-[#140F0C]/35 hover:bg-[#140F0C]/50 transition"
           >
-            <Eye className="w-5 h-5 text-emerald-400" />
-            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700">
+            <Eye className="w-5 h-5 text-[#E2B07E]" />
+            <span className="text-xs font-medium px-3 py-1 rounded-full bg-[#261D17]/90 border border-[#C68B59]/40">
               Ketuk untuk lihat foto
             </span>
           </button>
@@ -136,7 +138,7 @@ export default function MediaMessage({
           <button
             type="button"
             onClick={() => setRevealed(false)}
-            className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition"
+            className="absolute top-2 right-2 p-1.5 rounded-full bg-[#140F0C]/70 text-[#F6EDE6] hover:bg-[#140F0C] transition"
             title="Sembunyikan (blur)"
           >
             <EyeOff className="w-3.5 h-3.5" />
@@ -146,18 +148,17 @@ export default function MediaMessage({
     );
   }
 
-  // Video
   return (
-    <div className="relative rounded-xl overflow-hidden max-w-[300px] bg-black">
+    <div className="relative rounded-xl overflow-hidden max-w-[300px] bg-[#140F0C]">
       {!revealed ? (
         <button
           type="button"
           onClick={() => setRevealed(true)}
-          className="w-64 h-40 flex flex-col items-center justify-center gap-2 bg-slate-900/90 hover:bg-slate-800 text-slate-200 transition p-4"
+          className="w-64 h-40 flex flex-col items-center justify-center gap-2 bg-[#231A15] hover:bg-[#2F231B] text-[#F6EDE6] transition p-4"
         >
-          <Film className="w-7 h-7 text-emerald-400" />
+          <Film className="w-7 h-7 text-[#E2B07E]" />
           <span className="text-xs font-medium">Ketuk untuk putar Video E2EE</span>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-[#B79F8E]">
             {(media.size / (1024 * 1024)).toFixed(2)} MB
           </span>
         </button>
@@ -172,7 +173,7 @@ export default function MediaMessage({
           <button
             type="button"
             onClick={() => setRevealed(false)}
-            className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition"
+            className="absolute top-2 right-2 p-1.5 rounded-full bg-[#140F0C]/70 text-[#F6EDE6] hover:bg-[#140F0C] transition"
             title="Sembunyikan video"
           >
             <EyeOff className="w-3.5 h-3.5" />

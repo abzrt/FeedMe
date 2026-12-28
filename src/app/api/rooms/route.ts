@@ -13,7 +13,7 @@ const roomInclude = {
       user: {
         select: {
           id: true,
-          email: true,
+          username: true,
           name: true,
           publicKey: true,
         },
@@ -57,41 +57,50 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (!user.username) {
+    return NextResponse.json(
+      { error: "Anda wajib mengatur username terlebih dahulu sebelum memulai chat." },
+      { status: 400 }
+    );
+  }
+
   try {
     const body = await request.json();
-    const mode = String(body?.mode || "email");
+    const mode = String(body?.mode || "username");
 
-    // 1. Mulai chat 1-on-1 berdasarkan email lawan bicara
-    if (mode === "email") {
-      const peerEmail = String(body?.peerEmail || "").trim().toLowerCase();
-      if (!peerEmail) {
+    // 1. Mulai chat 1-on-1 berdasarkan @username lawan bicara
+    if (mode === "username") {
+      const peerUsername = String(body?.peerUsername || "")
+        .trim()
+        .toLowerCase()
+        .replace(/^@+/, "");
+
+      if (!peerUsername) {
         return NextResponse.json(
-          { error: "Masukkan alamat email lawan bicara." },
+          { error: "Masukkan username lawan bicara." },
           { status: 400 }
         );
       }
-      if (peerEmail === user.email) {
+      if (peerUsername === user.username) {
         return NextResponse.json(
-          { error: "Tidak dapat membuat ruang chat dengan email sendiri." },
+          { error: "Tidak dapat membuat ruang chat dengan username sendiri." },
           { status: 400 }
         );
       }
 
       const peer = await prisma.user.findUnique({
-        where: { email: peerEmail },
+        where: { username: peerUsername },
       });
 
       if (!peer) {
         return NextResponse.json(
           {
-            error:
-              "Email tersebut belum pernah masuk ke aplikasi. Anda bisa membuat Kode Undangan Rahasia agar mereka bergabung.",
+            error: `Username @${peerUsername} tidak ditemukan. Pastikan lawan bicara sudah mengatur username-nya di FeedMe.`,
           },
           { status: 404 }
         );
       }
 
-      // Cek apakah room 1-on-1 antara keduanya sudah ada
       const existingRooms = await prisma.room.findMany({
         where: {
           AND: [
@@ -120,7 +129,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ room, created: true });
     }
 
-    // 2. Buat room baru dengan kode undangan rahasia (menunggu lawan bicara)
+    // 2. Buat room baru dengan kode undangan rahasia
     if (mode === "invite") {
       const room = await prisma.room.create({
         data: {

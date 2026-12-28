@@ -60,6 +60,7 @@ export async function getSessionUser() {
     select: {
       id: true,
       email: true,
+      username: true,
       name: true,
       publicKey: true,
       createdAt: true,

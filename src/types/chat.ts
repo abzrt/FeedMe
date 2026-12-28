@@ -1,6 +1,14 @@
 export interface ChatUser {
   id: string;
   email: string;
+  username: string | null;
+  name: string;
+  publicKey: string | null;
+}
+
+export interface PublicPeerUser {
+  id: string;
+  username: string | null;
   name: string;
   publicKey: string | null;
 }
@@ -9,7 +17,7 @@ export interface RoomMember {
   id: string;
   roomId: string;
   userId: string;
-  user: ChatUser;
+  user: PublicPeerUser;
 }
 
 export interface ChatRoom {
@@ -49,7 +57,7 @@ export interface EncryptedMessage {
   sender: {
     id: string;
     name: string;
-    email: string;
+    username: string | null;
   };
   media: MediaMeta | null;
 }

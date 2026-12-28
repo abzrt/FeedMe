@@ -82,7 +82,7 @@ app.prepare().then(() => {
           members: {
             include: {
               user: {
-                select: { id: true, email: true, name: true, publicKey: true },
+                select: { id: true, username: true, name: true, publicKey: true },
               },
             },
           },
@@ -136,7 +136,7 @@ app.prepare().then(() => {
             },
             include: {
               sender: {
-                select: { id: true, name: true, email: true },
+                select: { id: true, name: true, username: true },
               },
               media: {
                 select: {

@@ -27,7 +27,7 @@ if (!fs.existsSync(sourcePath)) {
 const releasesDir = path.join(process.cwd(), "storage", "releases");
 fs.mkdirSync(releasesDir, { recursive: true });
 
-const apkFilename = `FeedMe-v${versionNameArg}.apk`;
+const apkFilename = `FeedMe-v${versionNameArg}-b${versionCodeArg}.apk`;
 const destPath = path.join(releasesDir, apkFilename);
 const buffer = fs.readFileSync(sourcePath);
 const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");

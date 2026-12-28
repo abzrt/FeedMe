@@ -107,15 +107,15 @@ export default function VoiceRecorder({
 
   if (recording) {
     return (
-      <div className="flex items-center gap-2 bg-rose-500/15 border border-rose-500/40 px-3 py-1.5 rounded-xl">
+      <div className="flex items-center gap-2 bg-[#3A2218] border border-[#C68B59]/50 px-3 py-1.5 rounded-full shadow-md">
         <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-        <span className="text-xs font-mono text-rose-200 min-w-[38px]">
+        <span className="text-xs font-mono text-[#F6EDE6] min-w-[36px]">
           {formatSec(seconds)}
         </span>
         <button
           type="button"
           onClick={cancelRecording}
-          className="p-1.5 rounded-lg text-slate-300 hover:text-rose-400 hover:bg-slate-800 transition"
+          className="p-1.5 rounded-full text-[#B79F8E] hover:text-rose-400 hover:bg-[#261D17] transition"
           title="Batal rekaman"
         >
           <Trash2 className="w-4 h-4" />
@@ -123,10 +123,10 @@ export default function VoiceRecorder({
         <button
           type="button"
           onClick={stopAndSend}
-          className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center gap-1 text-xs px-2.5"
+          className="p-1.5 rounded-full bg-[#C68B59] hover:bg-[#D69E6B] text-[#140F0C] transition flex items-center gap-1 text-xs px-2.5 font-semibold"
           title="Kirim Voice Note terenkripsi"
         >
-          <Square className="w-3 h-3 fill-current" />
+          <Square className="w-2.5 h-2.5 fill-current" />
           <Send className="w-3.5 h-3.5" />
         </button>
       </div>
@@ -139,13 +139,13 @@ export default function VoiceRecorder({
         type="button"
         disabled={disabled}
         onClick={startRecording}
-        className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 hover:text-emerald-400 transition"
+        className="w-11 h-11 rounded-full bg-gradient-to-br from-[#C68B59] to-[#9E6538] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-40 text-[#140F0C] flex items-center justify-center shadow-md transition"
         title="Rekam Voice Note (VN) terenkripsi"
       >
-        <Mic className="w-4 h-4" />
+        <Mic className="w-5 h-5" />
       </button>
       {error && (
-        <div className="absolute bottom-12 left-0 whitespace-nowrap bg-rose-950 border border-rose-700 text-rose-200 text-xs px-2.5 py-1.5 rounded-lg shadow-lg">
+        <div className="absolute bottom-14 right-0 whitespace-nowrap bg-[#2B1A14] border border-rose-700/60 text-rose-200 text-xs px-3 py-1.5 rounded-xl shadow-lg">
           {error}
         </div>
       )}

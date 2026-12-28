@@ -3,12 +3,13 @@
 import React, { useState } from "react";
 import NewsFeedDecoy from "@/components/NewsFeedDecoy";
 import OtpLoginModal from "@/components/OtpLoginModal";
+import UsernameSetupModal from "@/components/UsernameSetupModal";
 import SecretChatApp from "@/components/SecretChatApp";
 import { getOrCreateUserKeyPair } from "@/lib/crypto";
 import type { ChatUser } from "@/types/chat";
 
 export default function HomePage() {
-  // Aplikasi SELALU dibuka dalam mode penyamaran Google News Feed
+  // Aplikasi SELALU dibuka dalam mode penyamaran FeedMe Berita
   const [mode, setMode] = useState<"decoy" | "chat">("decoy");
   const [showOtpModal, setShowOtpModal] = useState(false);
   const [user, setUser] = useState<ChatUser | null>(null);
@@ -23,7 +24,6 @@ export default function HomePage() {
           const { publicKeyString, privateKey: pk } =
             await getOrCreateUserKeyPair(data.user.email);
 
-          // Pastikan kunci publik di server selalu sinkron dengan perangkat ini
           if (data.user.publicKey !== publicKeyString) {
             await fetch("/api/auth/me", {
               method: "PATCH",
@@ -47,7 +47,6 @@ export default function HomePage() {
   };
 
   const handlePanicExit = () => {
-    // Kembali instan ke Google Feed dan bersihkan state chat dari tampilan
     setMode("decoy");
     setShowOtpModal(false);
   };
@@ -60,6 +59,18 @@ export default function HomePage() {
   };
 
   if (mode === "chat" && user && privateKey) {
+    // Wajib pasang @username sebelum masuk ke ruang chat
+    if (!user.username) {
+      return (
+        <UsernameSetupModal
+          user={user}
+          onComplete={(updatedUser) => setUser(updatedUser)}
+          onPanicExit={handlePanicExit}
+          onLogout={handleLogout}
+        />
+      );
+    }
+
     return (
       <SecretChatApp
         user={user}

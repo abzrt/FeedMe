@@ -3,23 +3,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
-  ShieldCheck,
-  ShieldAlert,
-  Plus,
-  Send,
-  Paperclip,
-  Flame,
-  Timer,
-  EyeOff,
-  LogOut,
-  Copy,
+  ArrowLeft,
+  AtSign,
   Check,
+  CheckCheck,
+  Coffee,
+  Copy,
+  EyeOff,
+  Flame,
   KeyRound,
-  Mail,
-  Users,
-  X,
   Loader2,
   Lock,
+  LogOut,
+  MessageSquarePlus,
+  Paperclip,
+  Search,
+  Send,
+  ShieldAlert,
+  Timer,
+  Users,
+  X,
 } from "lucide-react";
 import {
   computeKeyFingerprint,
@@ -39,6 +42,12 @@ interface SecretChatAppProps {
   onLogout: () => void;
 }
 
+interface SearchUserResult {
+  id: string;
+  username: string;
+  name: string;
+}
+
 const TTL_OPTIONS = [
   { label: "Permanen", value: 0 },
   { label: "15 detik", value: 15 },
@@ -46,6 +55,16 @@ const TTL_OPTIONS = [
   { label: "5 menit", value: 300 },
   { label: "1 jam", value: 3600 },
 ];
+
+// Pola wallpaper geometris hangat ala WhatsApp (SVG inline data URI)
+const WHATSAPP_BROWN_WALLPAPER = `url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23C68B59' stroke-opacity='0.07' stroke-width='1.2'%3E%3Cpath d='M15 20c5-6 14-6 19 0s5 14 0 19-14 5-19 0-5-13 0-19z'/%3E%3Cpath d='M52 14l10 6-4 11-11-3z'/%3E%3Ccircle cx='58' cy='58' r='9'/%3E%3Cpath d='M14 60h16M22 52v16'/%3E%3C/g%3E%3C/svg%3E")`;
+
+function getInitials(name?: string | null): string {
+  if (!name) return "?";
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
 
 export default function SecretChatApp({
   user,
@@ -55,6 +74,7 @@ export default function SecretChatApp({
 }: SecretChatAppProps) {
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [sidebarSearch, setSidebarSearch] = useState("");
   const [messages, setMessages] = useState<EncryptedMessage[]>([]);
   const [decryptedMap, setDecryptedMap] = useState<Record<string, string>>({});
   const [sharedKey, setSharedKey] = useState<CryptoKey | null>(null);
@@ -65,10 +85,14 @@ export default function SecretChatApp({
   const [ttlSeconds, setTtlSeconds] = useState<number>(0);
   const [peerTyping, setPeerTyping] = useState<null | "typing" | "recording">(null);
 
-  // Modal buat/gabung ruang chat baru
+  // Modal Chat Baru (cari @username, buat kode, gabung kode)
   const [showNewChat, setShowNewChat] = useState(false);
-  const [newChatTab, setNewChatTab] = useState<"email" | "invite" | "join">("email");
-  const [peerEmailInput, setPeerEmailInput] = useState("");
+  const [newChatTab, setNewChatTab] = useState<"username" | "invite" | "join">(
+    "username"
+  );
+  const [usernameQuery, setUsernameQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<SearchUserResult[]>([]);
+  const [searchingUsers, setSearchingUsers] = useState(false);
   const [inviteCodeInput, setInviteCodeInput] = useState("");
   const [modalError, setModalError] = useState("");
   const [modalLoading, setModalLoading] = useState(false);
@@ -96,6 +120,19 @@ export default function SecretChatApp({
     return other?.user || null;
   }, [activeRoom, user.id]);
 
+  const filteredRooms = useMemo(() => {
+    const q = sidebarSearch.trim().toLowerCase().replace(/^@+/, "");
+    if (!q) return rooms;
+    return rooms.filter((r) => {
+      const peer = r.members.find((m) => m.userId !== user.id)?.user;
+      return (
+        peer?.name.toLowerCase().includes(q) ||
+        peer?.username?.toLowerCase().includes(q) ||
+        r.inviteCode.toLowerCase().includes(q)
+      );
+    });
+  }, [rooms, sidebarSearch, user.id]);
+
   // Shortcut Panic Exit: tekan Esc 2x cepat
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -111,7 +148,7 @@ export default function SecretChatApp({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onPanicExit]);
 
-  // Auto-Blur saat tab/jendela kehilangan fokus
+  // Auto-Blur saat jendela tidak aktif
   useEffect(() => {
     if (!autoBlur) {
       setWindowBlurred(false);
@@ -127,11 +164,37 @@ export default function SecretChatApp({
     };
   }, [autoBlur]);
 
-  // Tick 1 detik untuk countdown pesan self-destruct
   useEffect(() => {
     const interval = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(interval);
   }, []);
+
+  // Pencarian live @username di modal Chat Baru
+  useEffect(() => {
+    if (!showNewChat || newChatTab !== "username") return;
+    const cleaned = usernameQuery.trim().toLowerCase().replace(/^@+/, "");
+    if (cleaned.length < 2) {
+      setSearchResults([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setSearchingUsers(true);
+      try {
+        const res = await fetch(
+          `/api/users/search?q=${encodeURIComponent(cleaned)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          setSearchResults(data.users || []);
+        }
+      } finally {
+        setSearchingUsers(false);
+      }
+    }, 220);
+
+    return () => clearTimeout(timer);
+  }, [usernameQuery, showNewChat, newChatTab]);
 
   const loadRooms = useCallback(async () => {
     const res = await fetch("/api/rooms");
@@ -271,7 +334,7 @@ export default function SecretChatApp({
     };
   }, [activeRoom, peerUser?.publicKey, privateKey]);
 
-  // Dekripsi semua ciphertext pesan saat messages atau sharedKey berubah
+  // Dekripsi semua ciphertext pesan
   useEffect(() => {
     if (!sharedKey || messages.length === 0) return;
     let cancelled = false;
@@ -430,18 +493,10 @@ export default function SecretChatApp({
     );
   };
 
-  const handleCreateOrJoinRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const connectRoom = async (payload: Record<string, string>) => {
     setModalError("");
     setModalLoading(true);
     try {
-      const payload =
-        newChatTab === "email"
-          ? { mode: "email", peerEmail: peerEmailInput.trim() }
-          : newChatTab === "invite"
-            ? { mode: "invite" }
-            : { mode: "join", inviteCode: inviteCodeInput.trim() };
-
       const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -459,12 +514,24 @@ export default function SecretChatApp({
       socketRef.current?.emit("room:sync", data.room.id);
 
       setShowNewChat(false);
-      setPeerEmailInput("");
+      setUsernameQuery("");
+      setSearchResults([]);
       setInviteCodeInput("");
     } catch {
       setModalError("Gagal menghubungi server.");
     } finally {
       setModalLoading(false);
+    }
+  };
+
+  const handleCreateOrJoinRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newChatTab === "username") {
+      await connectRoom({ mode: "username", peerUsername: usernameQuery.trim() });
+    } else if (newChatTab === "invite") {
+      await connectRoom({ mode: "invite" });
+    } else {
+      await connectRoom({ mode: "join", inviteCode: inviteCodeInput.trim() });
     }
   };
 
@@ -503,90 +570,152 @@ export default function SecretChatApp({
 
   return (
     <div
-      className={`h-screen w-screen bg-[#090d16] text-slate-100 flex overflow-hidden transition-all duration-200 ${
+      className={`h-screen w-screen bg-[#140F0C] text-[#F6EDE6] flex overflow-hidden transition-all duration-200 ${
         windowBlurred ? "blur-xl select-none" : ""
       }`}
     >
-      {/* Sidebar */}
-      <aside className="w-80 max-w-[320px] bg-[#0f1624] border-r border-slate-800/80 flex flex-col shrink-0">
-        {/* Profil & Panic Exit */}
-        <div className="p-4 border-b border-slate-800/80">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5 text-emerald-400" />
+      {/* SIDEBAR ALA WHATSAPP (Warm Dark Espresso) */}
+      <aside
+        className={`${
+          activeRoom ? "hidden md:flex" : "flex"
+        } w-full md:w-[360px] lg:w-[390px] bg-[#1D1612] border-r border-[#32251D] flex-col shrink-0`}
+      >
+        {/* Top Bar Profil (WhatsApp Header) */}
+        <div className="h-16 px-4 bg-[#261D17] border-b border-[#32251D] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#C68B59] to-[#7A4B2A] flex items-center justify-center text-xs font-bold text-[#140F0C] shadow-inner shrink-0">
+              {getInitials(user.name)}
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-[#F6EDE6] truncate leading-tight">
+                {user.name}
               </div>
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-white truncate">
-                  {user.name}
-                </div>
-                <div className="text-[11px] text-slate-400 truncate">
-                  {user.email}
-                </div>
+              <div className="text-xs text-[#D4A373] truncate font-medium">
+                @{user.username}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onPanicExit}
-              className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center gap-1 transition shrink-0"
-              title="Kembali instan ke Google Berita (atau tekan Esc 2x)"
-            >
-              <EyeOff className="w-3.5 h-3.5" />
-              <span>Panic</span>
-            </button>
           </div>
 
-          <div className="mt-3 flex items-center gap-2">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setModalError("");
                 setShowNewChat(true);
               }}
-              className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition"
+              className="p-2 rounded-full text-[#D4A373] hover:bg-[#33261E] hover:text-[#F6EDE6] transition"
+              title="Mulai chat rahasia baru via @username"
             >
-              <Plus className="w-4 h-4" />
-              <span>Chat Rahasia Baru</span>
+              <MessageSquarePlus className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={onPanicExit}
+              className="p-2 rounded-full text-rose-300 hover:bg-rose-950/60 transition"
+              title="Panic Exit — kembali instan ke FeedMe Berita (Esc 2x)"
+            >
+              <EyeOff className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="p-2 rounded-full text-[#B79F8E] hover:bg-[#33261E] hover:text-[#F6EDE6] transition"
+              title="Logout"
+            >
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Daftar Ruang Chat */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
-          {rooms.length === 0 ? (
-            <div className="text-center py-10 px-4 text-xs text-slate-500">
-              Belum ada percakapan rahasia. Klik{" "}
-              <span className="text-slate-300 font-medium">Chat Rahasia Baru</span>{" "}
-              untuk memulai.
+        {/* Search Bar ala WhatsApp */}
+        <div className="px-3 py-2.5 bg-[#1D1612] border-b border-[#2A201A]">
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#8A7263] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={sidebarSearch}
+              onChange={(e) => setSidebarSearch(e.target.value)}
+              placeholder="Cari percakapan atau @username"
+              className="w-full pl-10 pr-4 py-2 bg-[#261D17] border border-transparent focus:border-[#C68B59]/50 rounded-xl text-xs text-[#F6EDE6] placeholder-[#8A7263] outline-none transition"
+            />
+          </div>
+        </div>
+
+        {/* Daftar Percakapan */}
+        <div className="flex-1 overflow-y-auto divide-y divide-[#281E18]">
+          {filteredRooms.length === 0 ? (
+            <div className="flex flex-col items-center justify-center text-center py-14 px-6">
+              <div className="w-14 h-14 rounded-full bg-[#261D17] border border-[#3B2C23] flex items-center justify-center mb-3">
+                <Coffee className="w-6 h-6 text-[#C68B59]" />
+              </div>
+              <p className="text-sm font-medium text-[#E8D8CC]">
+                Belum ada percakapan
+              </p>
+              <p className="text-xs text-[#8A7263] mt-1 leading-relaxed">
+                Ketuk tombol chat di kanan atas untuk mencari teman lewat{" "}
+                <span className="text-[#D4A373]">@username</span>.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalError("");
+                  setShowNewChat(true);
+                }}
+                className="mt-4 px-4 py-2 rounded-full bg-gradient-to-r from-[#C68B59] to-[#A66E3E] text-[#140F0C] text-xs font-semibold shadow-md hover:brightness-110 transition"
+              >
+                Cari @username
+              </button>
             </div>
           ) : (
-            rooms.map((room) => {
+            filteredRooms.map((room) => {
               const peer = room.members.find((m) => m.userId !== user.id)?.user;
               const isSelected = room.id === activeRoomId;
+              const lastMsg = room.messages?.[0];
+              const lastTime = lastMsg
+                ? new Date(lastMsg.createdAt).toLocaleTimeString("id-ID", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                : "";
+
               return (
                 <button
                   key={room.id}
                   type="button"
                   onClick={() => setActiveRoomId(room.id)}
-                  className={`w-full text-left p-3 rounded-xl transition flex items-center justify-between gap-2 ${
+                  className={`w-full text-left px-4 py-3.5 transition flex items-center gap-3.5 ${
                     isSelected
-                      ? "bg-emerald-500/15 border border-emerald-500/30"
-                      : "hover:bg-slate-800/60 border border-transparent"
+                      ? "bg-[#33261E]"
+                      : "hover:bg-[#261D17]"
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-white truncate">
-                      {peer ? peer.name : `Menunggu (${room.inviteCode})`}
-                    </div>
-                    <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                      {peer ? peer.email : "Bagikan kode undangan rahasia"}
-                    </div>
+                  <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#8B5E3C] to-[#4A2E1B] border border-[#C68B59]/30 flex items-center justify-center text-sm font-semibold text-[#F6EDE6] shrink-0">
+                    {peer ? getInitials(peer.name) : "#"}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {room.defaultTtl > 0 && (
-                      <Timer className="w-3.5 h-3.5 text-amber-400" />
-                    )}
-                    <Lock className="w-3.5 h-3.5 text-emerald-400/80" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-[#F6EDE6] truncate">
+                        {peer ? peer.name : `Ruang ${room.inviteCode}`}
+                      </span>
+                      {lastTime && (
+                        <span className="text-[11px] text-[#9E8777] shrink-0">
+                          {lastTime}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                      <span className="text-xs text-[#B79F8E] truncate">
+                        {peer?.username
+                          ? `@${peer.username}`
+                          : "Menunggu lawan bicara..."}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {room.defaultTtl > 0 && (
+                          <Timer className="w-3.5 h-3.5 text-[#E2B07E]" />
+                        )}
+                        <Lock className="w-3 h-3 text-[#C68B59]" />
+                      </div>
+                    </div>
                   </div>
                 </button>
               );
@@ -594,83 +723,97 @@ export default function SecretChatApp({
           )}
         </div>
 
-        {/* Footer Privasi */}
-        <div className="p-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
-          <label className="flex items-center gap-2 cursor-pointer select-none">
+        {/* Footer Privasi & Versi Build */}
+        <div className="px-4 py-2.5 bg-[#19120E] border-t border-[#2E221B] flex items-center justify-between text-[11px] text-[#8A7263]">
+          <label className="flex items-center gap-2 cursor-pointer select-none hover:text-[#D8C5B6] transition">
             <input
               type="checkbox"
               checked={autoBlur}
               onChange={(e) => setAutoBlur(e.target.checked)}
-              className="accent-emerald-500 rounded"
+              className="accent-[#C68B59] rounded"
             />
             <span>Auto-Blur</span>
           </label>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="flex items-center gap-1 text-slate-400 hover:text-rose-400 transition"
-            title="Keluar sesi akun"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Logout</span>
-          </button>
+          <span className="font-mono text-[#7B6558]">FeedMe v1.1.0 • Build #2</span>
         </div>
       </aside>
 
-      {/* Area Chat Utama */}
-      <main className="flex-1 flex flex-col min-w-0 bg-[#090d16]">
+      {/* AREA CHAT UTAMA ALA WHATSAPP (Warm Brown Wallpaper) */}
+      <main
+        className={`${
+          activeRoom ? "flex" : "hidden md:flex"
+        } flex-1 flex-col min-w-0 bg-[#17110D] relative`}
+        style={{ backgroundImage: WHATSAPP_BROWN_WALLPAPER }}
+      >
         {!activeRoom ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mb-4">
-              <ShieldCheck className="w-8 h-8 text-emerald-400" />
+            <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-[#3A291E] to-[#231913] border border-[#C68B59]/30 flex items-center justify-center shadow-xl mb-5">
+              <Coffee className="w-10 h-10 text-[#D4A373]" />
             </div>
-            <h2 className="text-lg font-semibold text-white">
-              FeedMe — Chat Terenkripsi End-to-End
+            <h2 className="text-xl font-semibold text-[#F6EDE6] tracking-tight">
+              FeedMe Secret Messenger
             </h2>
-            <p className="text-xs text-slate-400 max-w-sm mt-2 leading-relaxed">
-              Pesan teks, foto, voice note, dan video dienkripsi langsung di browser
-              Anda sebelum dikirim. Tekan <kbd className="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200">Esc</kbd>{" "}
-              2x kapan saja untuk langsung menyamar kembali ke Google Berita.
+            <p className="text-xs text-[#B79F8E] max-w-md mt-2.5 leading-relaxed">
+              Pilih percakapan di sebelah kiri atau cari teman menggunakan{" "}
+              <span className="text-[#E2B07E] font-medium">@username</span>. Semua
+              pesan, foto, voice note, dan video terenkripsi end-to-end.
             </p>
+            <div className="mt-6 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#241B15]/90 border border-[#3B2C23] text-[11px] text-[#B79F8E]">
+              <Lock className="w-3 h-3 text-[#C68B59]" />
+              <span>Tekan Esc 2x untuk Panic Exit ke FeedMe Berita</span>
+            </div>
           </div>
         ) : (
           <>
-            {/* Header Ruang Chat */}
-            <header className="h-16 px-5 border-b border-slate-800/80 bg-[#0d1320] flex items-center justify-between gap-4 shrink-0">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-white truncate">
-                    {peerUser
-                      ? peerUser.name
-                      : `Ruang Undangan • ${activeRoom.inviteCode}`}
-                  </h2>
-                  {sharedKey ? (
-                    <span
-                      className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                      title={`E2EE Key Fingerprint: ${peerFingerprint}`}
-                    >
-                      <Lock className="w-2.5 h-2.5" />
-                      E2EE
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                      <ShieldAlert className="w-2.5 h-2.5" />
-                      Menunggu Kunci
-                    </span>
-                  )}
+            {/* Header Chat WhatsApp Style */}
+            <header className="h-16 px-3 sm:px-5 bg-[#261D17] border-b border-[#34271F] flex items-center justify-between gap-3 shrink-0 shadow-sm">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveRoomId(null)}
+                  className="md:hidden p-1.5 rounded-full text-[#D4A373] hover:bg-[#33261E] transition"
+                  aria-label="Kembali"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#8B5E3C] to-[#4A2E1B] border border-[#C68B59]/35 flex items-center justify-center text-xs font-bold text-[#F6EDE6] shrink-0">
+                  {peerUser ? getInitials(peerUser.name) : "#"}
                 </div>
-                <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                  {peerTyping === "recording"
-                    ? "Sedang merekam voice note..."
-                    : peerTyping === "typing"
-                      ? "Sedang mengetik..."
-                      : peerUser
-                        ? `${peerUser.email}${peerFingerprint ? ` • FP: ${peerFingerprint.slice(0, 11)}` : ""}`
-                        : "Bagikan kode undangan agar lawan bicara bergabung"}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-semibold text-[#F6EDE6] truncate">
+                      {peerUser
+                        ? peerUser.name
+                        : `Ruang Undangan • ${activeRoom.inviteCode}`}
+                    </h2>
+                    {sharedKey ? (
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#C68B59]/15 text-[#E2B07E] border border-[#C68B59]/35"
+                        title={`E2EE Key Fingerprint: ${peerFingerprint}`}
+                      >
+                        <Lock className="w-2.5 h-2.5" />
+                        E2EE
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-900/40 text-amber-200 border border-amber-700/40">
+                        <ShieldAlert className="w-2.5 h-2.5" />
+                        Menunggu
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#B79F8E] truncate mt-0.5">
+                    {peerTyping === "recording"
+                      ? "sedang merekam voice note..."
+                      : peerTyping === "typing"
+                        ? "sedang mengetik..."
+                        : peerUser?.username
+                          ? `@${peerUser.username}`
+                          : "Bagikan kode undangan agar lawan bicara bergabung"}
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 {!peerUser && (
                   <button
                     type="button"
@@ -679,31 +822,31 @@ export default function SecretChatApp({
                       setCopiedCode(true);
                       setTimeout(() => setCopiedCode(false), 2000);
                     }}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 flex items-center gap-1.5 transition"
+                    className="px-2.5 py-1.5 rounded-xl bg-[#33261E] hover:bg-[#3F2F25] text-xs text-[#F6EDE6] flex items-center gap-1.5 transition"
                   >
                     {copiedCode ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <Check className="w-3.5 h-3.5 text-[#E2B07E]" />
                     ) : (
-                      <Copy className="w-3.5 h-3.5" />
+                      <Copy className="w-3.5 h-3.5 text-[#C68B59]" />
                     )}
                     <span className="font-mono">{activeRoom.inviteCode}</span>
                   </button>
                 )}
 
                 {/* Selector Timer Self-Destruct */}
-                <div className="flex items-center gap-1.5 bg-slate-800/80 border border-slate-700/80 rounded-lg px-2 py-1">
-                  <Timer className="w-3.5 h-3.5 text-amber-400" />
+                <div className="flex items-center gap-1 bg-[#1D1612] border border-[#3B2C23] rounded-xl px-2 py-1.5">
+                  <Timer className="w-3.5 h-3.5 text-[#E2B07E]" />
                   <select
                     value={ttlSeconds}
                     onChange={(e) => handleTtlChange(Number(e.target.value))}
-                    className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer"
+                    className="bg-transparent text-xs text-[#F6EDE6] outline-none cursor-pointer"
                     title="Timer pesan menghilang otomatis"
                   >
                     {TTL_OPTIONS.map((opt) => (
                       <option
                         key={opt.value}
                         value={opt.value}
-                        className="bg-slate-900 text-slate-100"
+                        className="bg-[#1D1612] text-[#F6EDE6]"
                       >
                         {opt.label}
                       </option>
@@ -711,36 +854,45 @@ export default function SecretChatApp({
                   </select>
                 </div>
 
-                {/* Tombol Burn Chat */}
+                {/* Burn Chat */}
                 <button
                   type="button"
                   onClick={handleBurnChat}
-                  className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-400 transition"
-                  title="Burn Chat: hapus permanen seluruh pesan & media di ruang ini"
+                  className="p-2 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-800/40 text-rose-300 transition"
+                  title="Burn Chat: hapus permanen semua pesan & media"
                 >
                   <Flame className="w-4 h-4" />
                 </button>
               </div>
             </header>
 
-            {/* Daftar Pesan */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+            {/* Daftar Pesan dengan Gelembung WhatsApp Brown */}
+            <div className="flex-1 overflow-y-auto px-3 sm:px-8 py-4 space-y-2.5">
+              {/* Banner Enkripsi ala WhatsApp */}
+              <div className="flex justify-center mb-3">
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#241B15]/95 border border-[#3B2C23] text-[11px] text-[#D4A373] shadow-xs text-center">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>
+                    Pesan, foto, voice note, dan video terenkripsi end-to-end.
+                  </span>
+                </div>
+              </div>
+
               {!sharedKey ? (
-                <div className="max-w-md mx-auto my-12 p-5 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
-                  <KeyRound className="w-7 h-7 text-amber-400 mx-auto mb-2.5" />
-                  <p className="text-sm font-medium text-white">
+                <div className="max-w-sm mx-auto my-10 p-5 rounded-3xl bg-[#241B15]/95 border border-[#3B2C23] text-center shadow-lg">
+                  <KeyRound className="w-7 h-7 text-[#E2B07E] mx-auto mb-2.5" />
+                  <p className="text-sm font-semibold text-[#F6EDE6]">
                     Menunggu Pertukaran Kunci E2EE
                   </p>
-                  <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                  <p className="text-xs text-[#B79F8E] mt-1.5 leading-relaxed">
                     {!peerUser
-                      ? `Bagikan kode undangan "${activeRoom.inviteCode}" ke lawan bicara. Enkripsi aktif otomatis begitu mereka bergabung.`
-                      : "Lawan bicara belum mengaktifkan kunci perangkat. Minta mereka membuka ruang chat ini sekali."}
+                      ? `Bagikan kode undangan "${activeRoom.inviteCode}" ke lawan bicara.`
+                      : "Lawan bicara belum mengaktifkan kunci perangkat. Minta mereka membuka FeedMe sekali."}
                   </p>
                 </div>
               ) : messages.length === 0 ? (
-                <div className="text-center py-12 text-xs text-slate-500">
-                  Belum ada pesan. Semua teks, foto, VN, dan video di sini terenkripsi
-                  End-to-End.
+                <div className="text-center py-10 text-xs text-[#9E8777]">
+                  Mulai percakapan rahasia pertama Anda di sini.
                 </div>
               ) : (
                 messages.map((msg) => {
@@ -753,29 +905,31 @@ export default function SecretChatApp({
                       className={`flex ${isMine ? "justify-end" : "justify-start"}`}
                     >
                       <div
-                        className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 space-y-2 ${
+                        className={`relative max-w-[82%] sm:max-w-[68%] px-3.5 py-2 shadow-md ${
                           isMine
-                            ? "bg-emerald-600/25 border border-emerald-500/35 text-slate-100 rounded-br-sm"
-                            : "bg-slate-800/85 border border-slate-700/70 text-slate-100 rounded-bl-sm"
+                            ? "bg-gradient-to-br from-[#6B442A] to-[#52331F] border border-[#8B5E3C]/45 text-[#FFF8F2] rounded-2xl rounded-tr-xs"
+                            : "bg-[#29201A] border border-[#3D2E25] text-[#F6EDE6] rounded-2xl rounded-tl-xs"
                         }`}
                       >
                         {msg.media && msg.type !== "text" && (
-                          <MediaMessage
-                            type={msg.type}
-                            media={msg.media}
-                            sharedKey={sharedKey}
-                          />
+                          <div className="mb-1.5">
+                            <MediaMessage
+                              type={msg.type}
+                              media={msg.media}
+                              sharedKey={sharedKey}
+                            />
+                          </div>
                         )}
 
                         {msg.type === "text" && (
-                          <p className="text-sm whitespace-pre-wrap break-words leading-relaxed">
+                          <p className="text-[14px] whitespace-pre-wrap break-words leading-relaxed">
                             {plainText}
                           </p>
                         )}
 
-                        <div className="flex items-center justify-end gap-2 text-[10px] text-slate-400">
+                        <div className="flex items-center justify-end gap-1.5 mt-1 text-[10px] text-[#D8C2B2]/80">
                           {msg.expiresAt && (
-                            <span className="inline-flex items-center gap-0.5 text-amber-300 font-mono">
+                            <span className="inline-flex items-center gap-0.5 text-[#F2C185] font-mono">
                               <Timer className="w-2.5 h-2.5" />
                               {formatRemaining(msg.expiresAt)}
                             </span>
@@ -786,6 +940,9 @@ export default function SecretChatApp({
                               minute: "2-digit",
                             })}
                           </span>
+                          {isMine && (
+                            <CheckCheck className="w-3.5 h-3.5 text-[#E2B07E]" />
+                          )}
                         </div>
                       </div>
                     </div>
@@ -795,8 +952,8 @@ export default function SecretChatApp({
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Composer Input */}
-            <div className="p-3.5 border-t border-slate-800/80 bg-[#0d1320]">
+            {/* Composer Bar ala WhatsApp */}
+            <div className="px-3 sm:px-5 py-3 bg-[#221A15] border-t border-[#32251D]">
               <form
                 onSubmit={handleSendText}
                 className="flex items-center gap-2"
@@ -808,96 +965,107 @@ export default function SecretChatApp({
                   onChange={handleFilePick}
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  disabled={!sharedKey || sending}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 hover:text-emerald-400 transition"
-                  title="Kirim Foto atau Video terenkripsi"
-                >
-                  <Paperclip className="w-4 h-4" />
-                </button>
 
-                <VoiceRecorder
-                  disabled={!sharedKey || sending}
-                  onRecordingStateChange={(rec) => {
-                    if (activeRoomId) {
-                      socketRef.current?.emit("message:typing", {
-                        roomId: activeRoomId,
-                        isTyping: rec,
-                        activity: "recording",
-                      });
+                <div className="flex-1 flex items-center gap-1.5 bg-[#2D221C] border border-[#3E2F26] focus-within:border-[#C68B59]/60 rounded-full px-2.5 py-1.5 transition">
+                  <button
+                    type="button"
+                    disabled={!sharedKey || sending}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="p-2 rounded-full text-[#C68B59] hover:bg-[#3A2C24] disabled:opacity-40 transition"
+                    title="Kirim Foto atau Video terenkripsi"
+                  >
+                    <Paperclip className="w-4 h-4" />
+                  </button>
+
+                  <input
+                    type="text"
+                    disabled={!sharedKey || sending}
+                    value={textInput}
+                    onChange={(e) => handleTypingChange(e.target.value)}
+                    placeholder={
+                      sharedKey
+                        ? "Ketik pesan rahasia..."
+                        : "Menunggu pertukaran kunci E2EE..."
                     }
-                  }}
-                  onSendVoiceNote={(blob, mimeType, durationSec) =>
-                    sendEncryptedMedia(blob, "audio", mimeType, "Voice Note", durationSec)
-                  }
-                />
+                    className="flex-1 bg-transparent px-1.5 py-1.5 text-sm text-[#F6EDE6] placeholder-[#8A7263] outline-none disabled:opacity-50"
+                  />
+                </div>
 
-                <input
-                  type="text"
-                  disabled={!sharedKey || sending}
-                  value={textInput}
-                  onChange={(e) => handleTypingChange(e.target.value)}
-                  placeholder={
-                    sharedKey
-                      ? "Tulis pesan rahasia terenkripsi..."
-                      : "Menunggu pertukaran kunci E2EE..."
-                  }
-                  className="flex-1 px-4 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-sm text-white placeholder-slate-500 focus:border-emerald-500 outline-none disabled:opacity-50"
-                />
-
-                <button
-                  type="submit"
-                  disabled={!sharedKey || sending || !textInput.trim()}
-                  className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white transition"
-                  title="Kirim pesan"
-                >
-                  {sending ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
-                  )}
-                </button>
+                {textInput.trim().length > 0 ? (
+                  <button
+                    type="submit"
+                    disabled={!sharedKey || sending}
+                    className="w-11 h-11 rounded-full bg-gradient-to-br from-[#C68B59] to-[#9E6538] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-40 text-[#140F0C] flex items-center justify-center shadow-md transition shrink-0"
+                    title="Kirim pesan"
+                  >
+                    {sending ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <Send className="w-5 h-5" />
+                    )}
+                  </button>
+                ) : (
+                  <VoiceRecorder
+                    disabled={!sharedKey || sending}
+                    onRecordingStateChange={(rec) => {
+                      if (activeRoomId) {
+                        socketRef.current?.emit("message:typing", {
+                          roomId: activeRoomId,
+                          isTyping: rec,
+                          activity: "recording",
+                        });
+                      }
+                    }}
+                    onSendVoiceNote={(blob, mimeType, durationSec) =>
+                      sendEncryptedMedia(
+                        blob,
+                        "audio",
+                        mimeType,
+                        "Voice Note",
+                        durationSec
+                      )
+                    }
+                  />
+                )}
               </form>
             </div>
           </>
         )}
       </main>
 
-      {/* Modal Buat / Gabung Chat Rahasia Baru */}
+      {/* MODAL CARI @USERNAME / CHAT BARU */}
       {showNewChat && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#0f172a] border border-slate-800 rounded-2xl overflow-hidden shadow-2xl">
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-white">
-                Mulai Percakapan Rahasia
+        <div className="fixed inset-0 z-50 bg-[#0D0907]/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#1D1612] border border-[#3B2C23] rounded-3xl overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 bg-[#261D17] border-b border-[#3B2C23] flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#F6EDE6]">
+                Mulai Chat Rahasia
               </h3>
               <button
                 type="button"
                 onClick={() => setShowNewChat(false)}
-                className="p-1 text-slate-400 hover:text-white"
+                className="p-1.5 rounded-full text-[#B79F8E] hover:text-[#F6EDE6] hover:bg-[#33261E]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-5">
-              <div className="grid grid-cols-3 gap-1.5 bg-slate-900 p-1 rounded-xl mb-4 text-xs">
+              <div className="grid grid-cols-3 gap-1.5 bg-[#140F0C] p-1 rounded-2xl mb-4 text-xs border border-[#2E221B]">
                 <button
                   type="button"
                   onClick={() => {
-                    setNewChatTab("email");
+                    setNewChatTab("username");
                     setModalError("");
                   }}
-                  className={`py-2 rounded-lg font-medium flex items-center justify-center gap-1 transition ${
-                    newChatTab === "email"
-                      ? "bg-emerald-600 text-white"
-                      : "text-slate-400 hover:text-white"
+                  className={`py-2 rounded-xl font-medium flex items-center justify-center gap-1 transition ${
+                    newChatTab === "username"
+                      ? "bg-[#C68B59] text-[#140F0C]"
+                      : "text-[#B79F8E] hover:text-[#F6EDE6]"
                   }`}
                 >
-                  <Mail className="w-3.5 h-3.5" />
-                  Email
+                  <AtSign className="w-3.5 h-3.5" />
+                  Username
                 </button>
                 <button
                   type="button"
@@ -905,10 +1073,10 @@ export default function SecretChatApp({
                     setNewChatTab("invite");
                     setModalError("");
                   }}
-                  className={`py-2 rounded-lg font-medium flex items-center justify-center gap-1 transition ${
+                  className={`py-2 rounded-xl font-medium flex items-center justify-center gap-1 transition ${
                     newChatTab === "invite"
-                      ? "bg-emerald-600 text-white"
-                      : "text-slate-400 hover:text-white"
+                      ? "bg-[#C68B59] text-[#140F0C]"
+                      : "text-[#B79F8E] hover:text-[#F6EDE6]"
                   }`}
                 >
                   <KeyRound className="w-3.5 h-3.5" />
@@ -920,10 +1088,10 @@ export default function SecretChatApp({
                     setNewChatTab("join");
                     setModalError("");
                   }}
-                  className={`py-2 rounded-lg font-medium flex items-center justify-center gap-1 transition ${
+                  className={`py-2 rounded-xl font-medium flex items-center justify-center gap-1 transition ${
                     newChatTab === "join"
-                      ? "bg-emerald-600 text-white"
-                      : "text-slate-400 hover:text-white"
+                      ? "bg-[#C68B59] text-[#140F0C]"
+                      : "text-[#B79F8E] hover:text-[#F6EDE6]"
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
@@ -932,38 +1100,89 @@ export default function SecretChatApp({
               </div>
 
               {modalError && (
-                <div className="mb-4 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+                <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-rose-950/60 border border-rose-700/50 text-rose-200 text-xs">
                   {modalError}
                 </div>
               )}
 
               <form onSubmit={handleCreateOrJoinRoom} className="space-y-4">
-                {newChatTab === "email" && (
-                  <div>
-                    <label className="block text-xs text-slate-300 mb-1.5">
-                      Email Lawan Bicara
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={peerEmailInput}
-                      onChange={(e) => setPeerEmailInput(e.target.value)}
-                      placeholder="teman@email.com"
-                      className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white outline-none focus:border-emerald-500"
-                    />
+                {newChatTab === "username" && (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs text-[#D8C5B6] mb-1.5">
+                        Cari berdasarkan @username
+                      </label>
+                      <div className="relative">
+                        <AtSign className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          required
+                          value={usernameQuery}
+                          onChange={(e) =>
+                            setUsernameQuery(
+                              e.target.value
+                                .toLowerCase()
+                                .replace(/[^a-z0-9._@]/g, "")
+                            )
+                          }
+                          placeholder="ketik username teman..."
+                          className="w-full pl-10 pr-4 py-2.5 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-sm text-[#F6EDE6] placeholder-[#7B6558] outline-none focus:border-[#C68B59]"
+                          autoFocus
+                        />
+                      </div>
+                    </div>
+
+                    {/* Hasil Autocomplete Pencarian Username */}
+                    {searchingUsers && (
+                      <div className="flex items-center gap-2 text-xs text-[#B79F8E] px-1">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C68B59]" />
+                        <span>Mencari pengguna...</span>
+                      </div>
+                    )}
+
+                    {!searchingUsers && searchResults.length > 0 && (
+                      <div className="max-h-44 overflow-y-auto rounded-2xl border border-[#34271F] bg-[#140F0C] divide-y divide-[#261D17]">
+                        {searchResults.map((u) => (
+                          <button
+                            key={u.id}
+                            type="button"
+                            onClick={() =>
+                              connectRoom({
+                                mode: "username",
+                                peerUsername: u.username,
+                              })
+                            }
+                            className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#261D17] text-left transition"
+                          >
+                            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#8B5E3C] to-[#4A2E1B] flex items-center justify-center text-xs font-semibold text-[#F6EDE6]">
+                              {getInitials(u.name)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-[#F6EDE6] truncate">
+                                {u.name}
+                              </div>
+                              <div className="text-xs text-[#D4A373] truncate">
+                                @{u.username}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {newChatTab === "invite" && (
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Buat ruang rahasia baru dengan kode undangan acak 8 karakter.
-                    Bagikan kode tersebut ke lawan bicara agar mereka bisa bergabung.
+                  <p className="text-xs text-[#B79F8E] leading-relaxed">
+                    Buat ruang rahasia baru dengan kode undangan 8 karakter.
+                    Bagikan kode tersebut ke lawan bicara agar mereka bisa langsung
+                    bergabung.
                   </p>
                 )}
 
                 {newChatTab === "join" && (
                   <div>
-                    <label className="block text-xs text-slate-300 mb-1.5">
+                    <label className="block text-xs text-[#D8C5B6] mb-1.5">
                       Kode Undangan Rahasia
                     </label>
                     <input
@@ -974,7 +1193,7 @@ export default function SecretChatApp({
                         setInviteCodeInput(e.target.value.toUpperCase())
                       }
                       placeholder="Misal: A1B2C3D4"
-                      className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-sm font-mono tracking-widest text-white uppercase outline-none focus:border-emerald-500"
+                      className="w-full px-4 py-2.5 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-sm font-mono tracking-widest text-[#F6EDE6] uppercase outline-none focus:border-[#C68B59]"
                     />
                   </div>
                 )}
@@ -982,12 +1201,12 @@ export default function SecretChatApp({
                 <button
                   type="submit"
                   disabled={modalLoading}
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-medium flex items-center justify-center gap-2 transition"
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-50 text-[#140F0C] text-sm font-semibold flex items-center justify-center gap-2 shadow-md transition"
                 >
                   {modalLoading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : newChatTab === "email" ? (
-                    "Buka Ruang Chat"
+                  ) : newChatTab === "username" ? (
+                    "Mulai Chat dengan @username"
                   ) : newChatTab === "invite" ? (
                     "Buat Ruang & Kode Undangan"
                   ) : (

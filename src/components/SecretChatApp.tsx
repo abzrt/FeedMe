@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
   ArrowLeft,
   AtSign,
+  Camera,
   Check,
   CheckCheck,
   Coffee,
@@ -15,6 +17,7 @@ import {
   Lock,
   LogOut,
   MessageSquarePlus,
+  Palette,
   Paperclip,
   Search,
   Send,
@@ -30,9 +33,12 @@ import {
   encryptBinary,
   encryptText,
 } from "@/lib/crypto";
+import { CHAT_THEMES, makeWallpaper, type ThemeId } from "@/lib/themes";
+import { getRealtimeClient } from "@/lib/realtime";
 import type { ChatRoom, ChatUser, EncryptedMessage } from "@/types/chat";
 import VoiceRecorder from "./VoiceRecorder";
 import MediaMessage from "./MediaMessage";
+import CameraCaptureModal from "./CameraCaptureModal";
 
 interface SecretChatAppProps {
   user: ChatUser;
@@ -55,8 +61,7 @@ const TTL_OPTIONS = [
   { label: "1 jam", value: 3600 },
 ];
 
-// Pola wallpaper geometris hangat ala WhatsApp (SVG inline data URI)
-const WHATSAPP_BROWN_WALLPAPER = `url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23C68B59' stroke-opacity='0.07' stroke-width='1.2'%3E%3Cpath d='M15 20c5-6 14-6 19 0s5 14 0 19-14 5-19 0-5-13 0-19z'/%3E%3Cpath d='M52 14l10 6-4 11-11-3z'/%3E%3Ccircle cx='58' cy='58' r='9'/%3E%3Cpath d='M14 60h16M22 52v16'/%3E%3C/g%3E%3C/svg%3E")`;
+const THEME_STORAGE_KEY = "feedme_theme_v1";
 
 function getInitials(name?: string | null): string {
   if (!name) return "?";
@@ -71,6 +76,14 @@ export default function SecretChatApp({
   onPanicExit,
   onLogout,
 }: SecretChatAppProps) {
+  const [themeId, setThemeId] = useState<ThemeId>(() => {
+    if (typeof window === "undefined") return "brown";
+    const saved = localStorage.getItem(THEME_STORAGE_KEY) as ThemeId | null;
+    return saved && saved in CHAT_THEMES ? saved : "brown";
+  });
+  const theme = CHAT_THEMES[themeId];
+  const wallpaper = useMemo(() => makeWallpaper(theme.wallpaperStroke), [theme.wallpaperStroke]);
+
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [sidebarSearch, setSidebarSearch] = useState("");
@@ -80,11 +93,14 @@ export default function SecretChatApp({
   const [peerFingerprint, setPeerFingerprint] = useState<string>("");
 
   const [textInput, setTextInput] = useState("");
-  const [sending, setSending] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [ttlSeconds, setTtlSeconds] = useState<number>(0);
+  const [peerTyping, setPeerTyping] = useState<null | "typing" | "recording">(null);
 
-  // Modal Chat Baru (cari @username, buat kode, gabung kode)
+  // Modals
   const [showNewChat, setShowNewChat] = useState(false);
+  const [showThemePicker, setShowThemePicker] = useState(false);
+  const [showCamera, setShowCamera] = useState(false);
   const [newChatTab, setNewChatTab] = useState<"username" | "invite" | "join">(
     "username"
   );
@@ -109,6 +125,8 @@ export default function SecretChatApp({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const lastEscRef = useRef<number>(0);
+  const channelRef = useRef<RealtimeChannel | null>(null);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) || null,
@@ -133,6 +151,14 @@ export default function SecretChatApp({
       );
     });
   }, [rooms, sidebarSearch, user.id]);
+
+  const handleSelectTheme = (id: ThemeId) => {
+    setThemeId(id);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(THEME_STORAGE_KEY, id);
+    }
+    setShowThemePicker(false);
+  };
 
   // Shortcut Panic Exit: tekan Esc 2x cepat
   useEffect(() => {
@@ -209,7 +235,12 @@ export default function SecretChatApp({
     const res = await fetch(`/api/rooms/${roomId}/messages`, { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
-      setMessages(data.messages || []);
+      const serverMsgs: EncryptedMessage[] = data.messages || [];
+      setMessages((prev) => {
+        // Pertahankan pesan optimistik yang masih dalam proses kirim
+        const pendingOptimistic = prev.filter((m) => m.id.startsWith("opt-"));
+        return [...serverMsgs, ...pendingOptimistic];
+      });
     }
   }, []);
 
@@ -219,15 +250,16 @@ export default function SecretChatApp({
       if (document.visibilityState === "visible") {
         loadRooms();
       }
-    }, 4000);
+    }, 6000);
     return () => clearInterval(roomsTimer);
   }, [loadRooms]);
 
-  // Saat activeRoom berubah: derive shared AES key & sinkronisasi pesan live setiap 1.8 detik
+  // Saat activeRoom berubah: derive shared AES key + subscribe Supabase Realtime Broadcast (<100ms!)
   useEffect(() => {
     let cancelled = false;
     setMessages([]);
     setDecryptedMap({});
+    setPeerTyping(null);
 
     if (!activeRoom) {
       setSharedKey(null);
@@ -263,17 +295,53 @@ export default function SecretChatApp({
 
     initRoomCryptoAndMessages();
 
+    // Supabase Realtime Broadcast untuk pengiriman pesan & status mengetik instan (<100ms)
+    const rt = getRealtimeClient();
+    let channel: RealtimeChannel | null = null;
+    if (rt) {
+      channel = rt.channel(`feedme-room-${activeRoom.id}`, {
+        config: { broadcast: { self: false } },
+      });
+
+      channel
+        .on("broadcast", { event: "new_message" }, ({ payload }) => {
+          const incoming = payload as EncryptedMessage | undefined;
+          if (!incoming?.id || incoming.roomId !== activeRoom.id) return;
+          setMessages((prev) =>
+            prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+          );
+          loadRooms();
+        })
+        .on("broadcast", { event: "room_burned" }, () => {
+          setMessages([]);
+          setDecryptedMap({});
+        })
+        .on("broadcast", { event: "typing" }, ({ payload }) => {
+          if (payload?.userId && payload.userId !== user.id) {
+            setPeerTyping(payload.isTyping ? payload.activity || "typing" : null);
+          }
+        })
+        .subscribe();
+
+      channelRef.current = channel;
+    }
+
+    // Fallback sync ringan setiap 5 detik (untuk pesan expired / reconnect)
     const msgTimer = setInterval(() => {
       if (!cancelled && document.visibilityState === "visible") {
         loadMessages(activeRoom.id);
       }
-    }, 1800);
+    }, 5000);
 
     return () => {
       cancelled = true;
       clearInterval(msgTimer);
+      if (channel && rt) {
+        rt.removeChannel(channel);
+      }
+      channelRef.current = null;
     };
-  }, [activeRoom?.id, peerUser?.publicKey, privateKey, loadMessages]);
+  }, [activeRoom?.id, peerUser?.publicKey, privateKey, loadMessages, loadRooms, user.id]);
 
   // Dekripsi semua ciphertext pesan
   useEffect(() => {
@@ -307,14 +375,58 @@ export default function SecretChatApp({
 
   const handleTypingChange = (val: string) => {
     setTextInput(val);
+    if (!channelRef.current) return;
+    channelRef.current.send({
+      type: "broadcast",
+      event: "typing",
+      payload: { userId: user.id, isTyping: val.length > 0, activity: "typing" },
+    });
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    typingTimerRef.current = setTimeout(() => {
+      channelRef.current?.send({
+        type: "broadcast",
+        event: "typing",
+        payload: { userId: user.id, isTyping: false, activity: "typing" },
+      });
+    }, 1500);
   };
 
+  // Kirim teks dengan Optimistic UI (0ms tampil langsung di pengirim + <100ms broadcast ke penerima)
   const handleSendText = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = textInput.trim();
-    if (!trimmed || !activeRoomId || !sharedKey || sending) return;
+    if (!trimmed || !activeRoomId || !sharedKey) return;
 
-    setSending(true);
+    const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const nowIso = new Date().toISOString();
+    const optimisticMsg: EncryptedMessage = {
+      id: tempId,
+      roomId: activeRoomId,
+      senderId: user.id,
+      type: "text",
+      ciphertext: "",
+      iv: "",
+      mediaId: null,
+      ttlSeconds,
+      expiresAt:
+        ttlSeconds > 0
+          ? new Date(Date.now() + ttlSeconds * 1000).toISOString()
+          : null,
+      createdAt: nowIso,
+      sender: { id: user.id, name: user.name, username: user.username },
+      media: null,
+    };
+
+    // 1. Tampilkan 0ms di layar pengirim & kosongkan input langsung
+    setTextInput("");
+    setDecryptedMap((prev) => ({ ...prev, [tempId]: trimmed }));
+    setMessages((prev) => [...prev, optimisticMsg]);
+    channelRef.current?.send({
+      type: "broadcast",
+      event: "typing",
+      payload: { userId: user.id, isTyping: false, activity: "typing" },
+    });
+
     try {
       const { ciphertext, iv } = await encryptText(sharedKey, trimmed);
       const res = await fetch(`/api/rooms/${activeRoomId}/messages`, {
@@ -327,20 +439,28 @@ export default function SecretChatApp({
           ttlSeconds,
         }),
       });
+
       if (res.ok) {
         const data = await res.json();
-        setTextInput("");
-        if (data.message) {
+        const confirmed: EncryptedMessage | undefined = data.message;
+        if (confirmed) {
+          setDecryptedMap((prev) => ({ ...prev, [confirmed.id]: trimmed }));
           setMessages((prev) =>
-            prev.some((m) => m.id === data.message.id)
-              ? prev
-              : [...prev, data.message]
+            prev.map((m) => (m.id === tempId ? confirmed : m))
           );
+          // 2. Broadcast instan via Supabase Realtime ke lawan bicara (<100ms)
+          channelRef.current?.send({
+            type: "broadcast",
+            event: "new_message",
+            payload: confirmed,
+          });
         }
         loadRooms();
+      } else {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
       }
-    } finally {
-      setSending(false);
+    } catch {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
     }
   };
 
@@ -352,7 +472,7 @@ export default function SecretChatApp({
     durationSec?: number
   ) => {
     if (!activeRoomId || !sharedKey) return;
-    setSending(true);
+    setUploadingMedia(true);
     try {
       const plainBuffer = await blob.arrayBuffer();
       const { encryptedBlob, iv: mediaIv } = await encryptBinary(
@@ -375,7 +495,7 @@ export default function SecretChatApp({
       if (!uploadRes.ok) {
         const err = await uploadRes.json().catch(() => ({}));
         alert(err.error || "Gagal mengunggah media.");
-        setSending(false);
+        setUploadingMedia(false);
         return;
       }
 
@@ -395,17 +515,23 @@ export default function SecretChatApp({
       });
       if (msgRes.ok) {
         const data = await msgRes.json();
-        if (data.message) {
+        const confirmed: EncryptedMessage | undefined = data.message;
+        if (confirmed) {
           setMessages((prev) =>
-            prev.some((m) => m.id === data.message.id)
+            prev.some((m) => m.id === confirmed.id)
               ? prev
-              : [...prev, data.message]
+              : [...prev, confirmed]
           );
+          channelRef.current?.send({
+            type: "broadcast",
+            event: "new_message",
+            payload: confirmed,
+          });
         }
         loadRooms();
       }
     } finally {
-      setSending(false);
+      setUploadingMedia(false);
     }
   };
 
@@ -484,6 +610,11 @@ export default function SecretChatApp({
     if (res.ok) {
       setMessages([]);
       setDecryptedMap({});
+      channelRef.current?.send({
+        type: "broadcast",
+        event: "room_burned",
+        payload: { roomId: activeRoomId },
+      });
     }
   };
 
@@ -539,40 +670,70 @@ export default function SecretChatApp({
 
   return (
     <div
-      className={`h-screen w-screen bg-[#140F0C] text-[#F6EDE6] flex overflow-hidden transition-all duration-200 ${
+      style={{ backgroundColor: theme.bg, color: theme.text }}
+      className={`h-screen w-screen flex overflow-hidden transition-colors duration-200 ${
         windowBlurred ? "blur-xl select-none" : ""
       }`}
     >
-      {/* SIDEBAR ALA WHATSAPP (Warm Dark Espresso) */}
+      {/* SIDEBAR ALA WHATSAPP */}
       <aside
+        style={{
+          backgroundColor: theme.sidebar,
+          borderColor: theme.border,
+        }}
         className={`${
           activeRoom ? "hidden md:flex" : "flex"
-        } w-full md:w-[360px] lg:w-[390px] bg-[#1D1612] border-r border-[#32251D] flex-col shrink-0`}
+        } w-full md:w-[360px] lg:w-[390px] border-r flex-col shrink-0`}
       >
-        {/* Top Bar Profil (WhatsApp Header) */}
-        <div className="h-16 px-4 bg-[#261D17] border-b border-[#32251D] flex items-center justify-between gap-2 shrink-0">
+        {/* Top Bar Profil */}
+        <div
+          style={{
+            backgroundColor: theme.header,
+            borderColor: theme.border,
+          }}
+          className="h-16 px-4 border-b flex items-center justify-between gap-2 shrink-0"
+        >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#C68B59] to-[#7A4B2A] flex items-center justify-center text-xs font-bold text-[#140F0C] shadow-inner shrink-0">
+            <div
+              style={{
+                background: `linear-gradient(135deg, ${theme.accent}, ${theme.accentDark})`,
+                color: theme.accentText,
+              }}
+              className="w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold shadow-inner shrink-0"
+            >
               {getInitials(user.name)}
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-[#F6EDE6] truncate leading-tight">
+              <div className="text-sm font-semibold truncate leading-tight">
                 {user.name}
               </div>
-              <div className="text-xs text-[#D4A373] truncate font-medium">
+              <div
+                style={{ color: theme.accent }}
+                className="text-xs truncate font-medium"
+              >
                 @{user.username}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowThemePicker((v) => !v)}
+              style={{ color: theme.accent }}
+              className="p-2 rounded-full hover:bg-white/10 transition"
+              title="Pilih Tema Warna"
+            >
+              <Palette className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={() => {
                 setModalError("");
                 setShowNewChat(true);
               }}
-              className="p-2 rounded-full text-[#D4A373] hover:bg-[#33261E] hover:text-[#F6EDE6] transition"
+              style={{ color: theme.accent }}
+              className="p-2 rounded-full hover:bg-white/10 transition"
               title="Mulai chat rahasia baru via @username"
             >
               <MessageSquarePlus className="w-5 h-5" />
@@ -588,7 +749,8 @@ export default function SecretChatApp({
             <button
               type="button"
               onClick={onLogout}
-              className="p-2 rounded-full text-[#B79F8E] hover:bg-[#33261E] hover:text-[#F6EDE6] transition"
+              style={{ color: theme.muted }}
+              className="p-2 rounded-full hover:bg-white/10 transition"
               title="Logout"
             >
               <LogOut className="w-4 h-4" />
@@ -596,33 +758,99 @@ export default function SecretChatApp({
           </div>
         </div>
 
+        {/* Picker Tema Cepat */}
+        {showThemePicker && (
+          <div
+            style={{
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+            }}
+            className="px-3.5 py-3 border-b space-y-2"
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span style={{ color: theme.muted }} className="font-medium">
+                Pilih Tema FeedMe
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowThemePicker(false)}
+                style={{ color: theme.subtle }}
+                className="hover:opacity-80"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {Object.values(CHAT_THEMES).map((t) => {
+                const selected = t.id === themeId;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => handleSelectTheme(t.id)}
+                    style={{
+                      backgroundColor: t.header,
+                      borderColor: selected ? t.accent : t.border,
+                      color: t.text,
+                    }}
+                    className="px-2.5 py-2 rounded-xl border text-xs font-medium flex items-center gap-2 transition hover:brightness-110"
+                  >
+                    <span
+                      style={{ backgroundColor: t.swatch }}
+                      className="w-3.5 h-3.5 rounded-full shrink-0"
+                    />
+                    <span className="truncate">{t.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Search Bar ala WhatsApp */}
-        <div className="px-3 py-2.5 bg-[#1D1612] border-b border-[#2A201A]">
+        <div
+          style={{ borderColor: theme.border }}
+          className="px-3 py-2.5 border-b"
+        >
           <div className="relative">
-            <Search className="w-4 h-4 text-[#8A7263] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search
+              style={{ color: theme.subtle }}
+              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
+            />
             <input
               type="text"
               value={sidebarSearch}
               onChange={(e) => setSidebarSearch(e.target.value)}
               placeholder="Cari percakapan atau @username"
-              className="w-full pl-10 pr-4 py-2 bg-[#261D17] border border-transparent focus:border-[#C68B59]/50 rounded-xl text-xs text-[#F6EDE6] placeholder-[#8A7263] outline-none transition"
+              style={{
+                backgroundColor: theme.header,
+                color: theme.text,
+              }}
+              className="w-full pl-10 pr-4 py-2 rounded-xl text-xs placeholder:opacity-60 outline-none transition"
             />
           </div>
         </div>
 
         {/* Daftar Percakapan */}
-        <div className="flex-1 overflow-y-auto divide-y divide-[#281E18]">
+        <div className="flex-1 overflow-y-auto">
           {filteredRooms.length === 0 ? (
             <div className="flex flex-col items-center justify-center text-center py-14 px-6">
-              <div className="w-14 h-14 rounded-full bg-[#261D17] border border-[#3B2C23] flex items-center justify-center mb-3">
-                <Coffee className="w-6 h-6 text-[#C68B59]" />
+              <div
+                style={{
+                  backgroundColor: theme.header,
+                  borderColor: theme.border,
+                }}
+                className="w-14 h-14 rounded-full border flex items-center justify-center mb-3"
+              >
+                <Coffee style={{ color: theme.accent }} className="w-6 h-6" />
               </div>
-              <p className="text-sm font-medium text-[#E8D8CC]">
-                Belum ada percakapan
-              </p>
-              <p className="text-xs text-[#8A7263] mt-1 leading-relaxed">
+              <p className="text-sm font-medium">Belum ada percakapan</p>
+              <p
+                style={{ color: theme.subtle }}
+                className="text-xs mt-1 leading-relaxed"
+              >
                 Ketuk tombol chat di kanan atas untuk mencari teman lewat{" "}
-                <span className="text-[#D4A373]">@username</span>.
+                <span style={{ color: theme.accent }}>@username</span>.
               </p>
               <button
                 type="button"
@@ -630,7 +858,11 @@ export default function SecretChatApp({
                   setModalError("");
                   setShowNewChat(true);
                 }}
-                className="mt-4 px-4 py-2 rounded-full bg-gradient-to-r from-[#C68B59] to-[#A66E3E] text-[#140F0C] text-xs font-semibold shadow-md hover:brightness-110 transition"
+                style={{
+                  background: `linear-gradient(135deg, ${theme.accent}, ${theme.accentDark})`,
+                  color: theme.accentText,
+                }}
+                className="mt-4 px-4 py-2 rounded-full text-xs font-semibold shadow-md hover:brightness-110 transition"
               >
                 Cari @username
               </button>
@@ -652,37 +884,55 @@ export default function SecretChatApp({
                   key={room.id}
                   type="button"
                   onClick={() => setActiveRoomId(room.id)}
-                  className={`w-full text-left px-4 py-3.5 transition flex items-center gap-3.5 ${
-                    isSelected
-                      ? "bg-[#33261E]"
-                      : "hover:bg-[#261D17]"
-                  }`}
+                  style={{
+                    backgroundColor: isSelected ? theme.hover : "transparent",
+                    borderColor: theme.border,
+                  }}
+                  className="w-full text-left px-4 py-3.5 border-b transition flex items-center gap-3.5 hover:bg-white/5"
                 >
-                  <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#8B5E3C] to-[#4A2E1B] border border-[#C68B59]/30 flex items-center justify-center text-sm font-semibold text-[#F6EDE6] shrink-0">
+                  <div
+                    style={{
+                      background: `linear-gradient(135deg, ${theme.bubbleOutFrom}, ${theme.bubbleOutTo})`,
+                      borderColor: theme.bubbleOutBorder,
+                    }}
+                    className="w-12 h-12 rounded-full border flex items-center justify-center text-sm font-semibold text-white shrink-0"
+                  >
                     {peer ? getInitials(peer.name) : "#"}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-[#F6EDE6] truncate">
+                      <span className="text-sm font-semibold truncate">
                         {peer ? peer.name : `Ruang ${room.inviteCode}`}
                       </span>
                       {lastTime && (
-                        <span className="text-[11px] text-[#9E8777] shrink-0">
+                        <span
+                          style={{ color: theme.subtle }}
+                          className="text-[11px] shrink-0"
+                        >
                           {lastTime}
                         </span>
                       )}
                     </div>
                     <div className="flex items-center justify-between gap-2 mt-0.5">
-                      <span className="text-xs text-[#B79F8E] truncate">
+                      <span
+                        style={{ color: theme.muted }}
+                        className="text-xs truncate"
+                      >
                         {peer?.username
                           ? `@${peer.username}`
                           : "Menunggu lawan bicara..."}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {room.defaultTtl > 0 && (
-                          <Timer className="w-3.5 h-3.5 text-[#E2B07E]" />
+                          <Timer
+                            style={{ color: theme.accent }}
+                            className="w-3.5 h-3.5"
+                          />
                         )}
-                        <Lock className="w-3 h-3 text-[#C68B59]" />
+                        <Lock
+                          style={{ color: theme.accent }}
+                          className="w-3 h-3"
+                        />
                       </div>
                     </div>
                   </div>
@@ -692,15 +942,23 @@ export default function SecretChatApp({
           )}
         </div>
 
-        {/* Footer Privasi, Atur PIN & Versi Build */}
-        <div className="px-4 py-2.5 bg-[#19120E] border-t border-[#2E221B] flex items-center justify-between text-[11px] text-[#8A7263]">
+        {/* Footer Privasi, Atur PIN & Versi */}
+        <div
+          style={{
+            backgroundColor: theme.bg,
+            borderColor: theme.border,
+            color: theme.subtle,
+          }}
+          className="px-4 py-2.5 border-t flex items-center justify-between text-[11px]"
+        >
           <div className="flex items-center gap-3">
-            <label className="flex items-center gap-1.5 cursor-pointer select-none hover:text-[#D8C5B6] transition">
+            <label className="flex items-center gap-1.5 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={autoBlur}
                 onChange={(e) => setAutoBlur(e.target.checked)}
-                className="accent-[#C68B59] rounded"
+                style={{ accentColor: theme.accent }}
+                className="rounded"
               />
               <span>Auto-Blur</span>
             </label>
@@ -711,68 +969,107 @@ export default function SecretChatApp({
                 setNewPinInput("");
                 setShowPinModal(true);
               }}
-              className="inline-flex items-center gap-1 text-[#D4A373] hover:text-[#F6EDE6] transition font-medium"
+              style={{ color: theme.accent }}
+              className="inline-flex items-center gap-1 hover:brightness-125 transition font-medium"
               title="Atur atau ganti PIN login 6 digit"
             >
               <KeyRound className="w-3 h-3" />
               <span>{hasPin ? "Ganti PIN" : "Atur PIN"}</span>
             </button>
           </div>
-          <span className="font-mono text-[#7B6558]">v1.2.2 • #6</span>
+          <span className="font-mono opacity-80">FeedMe • Live</span>
         </div>
       </aside>
 
-      {/* AREA CHAT UTAMA ALA WHATSAPP (Warm Brown Wallpaper) */}
+      {/* AREA CHAT UTAMA ALA WHATSAPP */}
       <main
+        style={{
+          backgroundColor: theme.wallpaperBg,
+          backgroundImage: wallpaper,
+        }}
         className={`${
           activeRoom ? "flex" : "hidden md:flex"
-        } flex-1 flex-col min-w-0 bg-[#17110D] relative`}
-        style={{ backgroundImage: WHATSAPP_BROWN_WALLPAPER }}
+        } flex-1 flex-col min-w-0 relative`}
       >
         {!activeRoom ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-[#3A291E] to-[#231913] border border-[#C68B59]/30 flex items-center justify-center shadow-xl mb-5">
-              <Coffee className="w-10 h-10 text-[#D4A373]" />
+            <div
+              style={{
+                backgroundColor: theme.header,
+                borderColor: theme.border,
+              }}
+              className="w-20 h-20 rounded-3xl border flex items-center justify-center shadow-xl mb-5"
+            >
+              <Coffee style={{ color: theme.accent }} className="w-10 h-10" />
             </div>
-            <h2 className="text-xl font-semibold text-[#F6EDE6] tracking-tight">
+            <h2 className="text-xl font-semibold tracking-tight">
               FeedMe Secret Messenger
             </h2>
-            <p className="text-xs text-[#B79F8E] max-w-md mt-2.5 leading-relaxed">
+            <p
+              style={{ color: theme.muted }}
+              className="text-xs max-w-md mt-2.5 leading-relaxed"
+            >
               Pilih percakapan di sebelah kiri atau cari teman menggunakan{" "}
-              <span className="text-[#E2B07E] font-medium">@username</span>. Semua
-              pesan, foto, voice note, dan video terenkripsi end-to-end.
+              <span style={{ color: theme.accent }} className="font-medium">
+                @username
+              </span>
+              . Pesan, foto langsung, voice note, dan video terenkripsi end-to-end.
             </p>
-            <div className="mt-6 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#241B15]/90 border border-[#3B2C23] text-[11px] text-[#B79F8E]">
-              <Lock className="w-3 h-3 text-[#C68B59]" />
+            <div
+              style={{
+                backgroundColor: theme.header,
+                borderColor: theme.border,
+                color: theme.muted,
+              }}
+              className="mt-6 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-[11px]"
+            >
+              <Lock style={{ color: theme.accent }} className="w-3 h-3" />
               <span>Tekan Esc 2x untuk Panic Exit ke FeedMe Berita</span>
             </div>
           </div>
         ) : (
           <>
             {/* Header Chat WhatsApp Style */}
-            <header className="h-16 px-3 sm:px-5 bg-[#261D17] border-b border-[#34271F] flex items-center justify-between gap-3 shrink-0 shadow-sm">
+            <header
+              style={{
+                backgroundColor: theme.header,
+                borderColor: theme.border,
+              }}
+              className="h-16 px-3 sm:px-5 border-b flex items-center justify-between gap-3 shrink-0 shadow-sm"
+            >
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
                   onClick={() => setActiveRoomId(null)}
-                  className="md:hidden p-1.5 rounded-full text-[#D4A373] hover:bg-[#33261E] transition"
+                  style={{ color: theme.accent }}
+                  className="md:hidden p-1.5 rounded-full hover:bg-white/10 transition"
                   aria-label="Kembali"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#8B5E3C] to-[#4A2E1B] border border-[#C68B59]/35 flex items-center justify-center text-xs font-bold text-[#F6EDE6] shrink-0">
+                <div
+                  style={{
+                    background: `linear-gradient(135deg, ${theme.bubbleOutFrom}, ${theme.bubbleOutTo})`,
+                    borderColor: theme.bubbleOutBorder,
+                  }}
+                  className="w-10 h-10 rounded-full border flex items-center justify-center text-xs font-bold text-white shrink-0"
+                >
                   {peerUser ? getInitials(peerUser.name) : "#"}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-semibold text-[#F6EDE6] truncate">
+                    <h2 className="text-sm font-semibold truncate">
                       {peerUser
                         ? peerUser.name
                         : `Ruang Undangan • ${activeRoom.inviteCode}`}
                     </h2>
                     {sharedKey ? (
                       <span
-                        className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#C68B59]/15 text-[#E2B07E] border border-[#C68B59]/35"
+                        style={{
+                          color: theme.accent,
+                          borderColor: theme.bubbleOutBorder,
+                        }}
+                        className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/5 border"
                         title={`E2EE Key Fingerprint: ${peerFingerprint}`}
                       >
                         <Lock className="w-2.5 h-2.5" />
@@ -785,10 +1082,19 @@ export default function SecretChatApp({
                       </span>
                     )}
                   </div>
-                  <div className="text-[11px] text-[#B79F8E] truncate mt-0.5">
-                    {peerUser?.username
-                      ? `@${peerUser.username}`
-                      : "Bagikan kode undangan agar lawan bicara bergabung"}
+                  <div
+                    style={{
+                      color: peerTyping ? theme.accent : theme.muted,
+                    }}
+                    className="text-[11px] truncate mt-0.5"
+                  >
+                    {peerTyping === "recording"
+                      ? "sedang merekam voice note..."
+                      : peerTyping === "typing"
+                        ? "sedang mengetik..."
+                        : peerUser?.username
+                          ? `@${peerUser.username}`
+                          : "Bagikan kode undangan agar lawan bicara bergabung"}
                   </div>
                 </div>
               </div>
@@ -802,31 +1108,38 @@ export default function SecretChatApp({
                       setCopiedCode(true);
                       setTimeout(() => setCopiedCode(false), 2000);
                     }}
-                    className="px-2.5 py-1.5 rounded-xl bg-[#33261E] hover:bg-[#3F2F25] text-xs text-[#F6EDE6] flex items-center gap-1.5 transition"
+                    style={{ backgroundColor: theme.surface }}
+                    className="px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition hover:brightness-110"
                   >
                     {copiedCode ? (
-                      <Check className="w-3.5 h-3.5 text-[#E2B07E]" />
+                      <Check style={{ color: theme.accent }} className="w-3.5 h-3.5" />
                     ) : (
-                      <Copy className="w-3.5 h-3.5 text-[#C68B59]" />
+                      <Copy style={{ color: theme.accent }} className="w-3.5 h-3.5" />
                     )}
                     <span className="font-mono">{activeRoom.inviteCode}</span>
                   </button>
                 )}
 
                 {/* Selector Timer Self-Destruct */}
-                <div className="flex items-center gap-1 bg-[#1D1612] border border-[#3B2C23] rounded-xl px-2 py-1.5">
-                  <Timer className="w-3.5 h-3.5 text-[#E2B07E]" />
+                <div
+                  style={{
+                    backgroundColor: theme.sidebar,
+                    borderColor: theme.border,
+                  }}
+                  className="flex items-center gap-1 border rounded-xl px-2 py-1.5"
+                >
+                  <Timer style={{ color: theme.accent }} className="w-3.5 h-3.5" />
                   <select
                     value={ttlSeconds}
                     onChange={(e) => handleTtlChange(Number(e.target.value))}
-                    className="bg-transparent text-xs text-[#F6EDE6] outline-none cursor-pointer"
+                    className="bg-transparent text-xs outline-none cursor-pointer"
                     title="Timer pesan menghilang otomatis"
                   >
                     {TTL_OPTIONS.map((opt) => (
                       <option
                         key={opt.value}
                         value={opt.value}
-                        className="bg-[#1D1612] text-[#F6EDE6]"
+                        style={{ backgroundColor: theme.sidebar, color: theme.text }}
                       >
                         {opt.label}
                       </option>
@@ -846,11 +1159,17 @@ export default function SecretChatApp({
               </div>
             </header>
 
-            {/* Daftar Pesan dengan Gelembung WhatsApp Brown */}
+            {/* Daftar Pesan */}
             <div className="flex-1 overflow-y-auto px-3 sm:px-8 py-4 space-y-2.5">
-              {/* Banner Enkripsi ala WhatsApp */}
               <div className="flex justify-center mb-3">
-                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#241B15]/95 border border-[#3B2C23] text-[11px] text-[#D4A373] shadow-xs text-center">
+                <div
+                  style={{
+                    backgroundColor: theme.header,
+                    borderColor: theme.border,
+                    color: theme.accent,
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-[11px] shadow-xs text-center"
+                >
                   <Lock className="w-3 h-3 shrink-0" />
                   <span>
                     Pesan, foto, voice note, dan video terenkripsi end-to-end.
@@ -859,24 +1178,40 @@ export default function SecretChatApp({
               </div>
 
               {!sharedKey ? (
-                <div className="max-w-sm mx-auto my-10 p-5 rounded-3xl bg-[#241B15]/95 border border-[#3B2C23] text-center shadow-lg">
-                  <KeyRound className="w-7 h-7 text-[#E2B07E] mx-auto mb-2.5" />
-                  <p className="text-sm font-semibold text-[#F6EDE6]">
+                <div
+                  style={{
+                    backgroundColor: theme.header,
+                    borderColor: theme.border,
+                  }}
+                  className="max-w-sm mx-auto my-10 p-5 rounded-3xl border text-center shadow-lg"
+                >
+                  <KeyRound
+                    style={{ color: theme.accent }}
+                    className="w-7 h-7 mx-auto mb-2.5"
+                  />
+                  <p className="text-sm font-semibold">
                     Menunggu Pertukaran Kunci E2EE
                   </p>
-                  <p className="text-xs text-[#B79F8E] mt-1.5 leading-relaxed">
+                  <p
+                    style={{ color: theme.muted }}
+                    className="text-xs mt-1.5 leading-relaxed"
+                  >
                     {!peerUser
                       ? `Bagikan kode undangan "${activeRoom.inviteCode}" ke lawan bicara.`
                       : "Lawan bicara belum mengaktifkan kunci perangkat. Minta mereka membuka FeedMe sekali."}
                   </p>
                 </div>
               ) : messages.length === 0 ? (
-                <div className="text-center py-10 text-xs text-[#9E8777]">
+                <div
+                  style={{ color: theme.subtle }}
+                  className="text-center py-10 text-xs"
+                >
                   Mulai percakapan rahasia pertama Anda di sini.
                 </div>
               ) : (
                 messages.map((msg) => {
                   const isMine = msg.senderId === user.id;
+                  const isOptimistic = msg.id.startsWith("opt-");
                   const plainText = decryptedMap[msg.id] ?? "Mendekripsi...";
 
                   return (
@@ -885,10 +1220,23 @@ export default function SecretChatApp({
                       className={`flex ${isMine ? "justify-end" : "justify-start"}`}
                     >
                       <div
-                        className={`relative max-w-[82%] sm:max-w-[68%] px-3.5 py-2 shadow-md ${
+                        style={
                           isMine
-                            ? "bg-gradient-to-br from-[#6B442A] to-[#52331F] border border-[#8B5E3C]/45 text-[#FFF8F2] rounded-2xl rounded-tr-xs"
-                            : "bg-[#29201A] border border-[#3D2E25] text-[#F6EDE6] rounded-2xl rounded-tl-xs"
+                            ? {
+                                background: `linear-gradient(135deg, ${theme.bubbleOutFrom}, ${theme.bubbleOutTo})`,
+                                borderColor: theme.bubbleOutBorder,
+                                color: "#FFFFFF",
+                              }
+                            : {
+                                backgroundColor: theme.bubbleIn,
+                                borderColor: theme.bubbleInBorder,
+                                color: theme.text,
+                              }
+                        }
+                        className={`relative max-w-[82%] sm:max-w-[68%] px-3.5 py-2 border shadow-md ${
+                          isMine
+                            ? "rounded-2xl rounded-tr-xs"
+                            : "rounded-2xl rounded-tl-xs"
                         }`}
                       >
                         {msg.media && msg.type !== "text" && (
@@ -907,9 +1255,12 @@ export default function SecretChatApp({
                           </p>
                         )}
 
-                        <div className="flex items-center justify-end gap-1.5 mt-1 text-[10px] text-[#D8C2B2]/80">
+                        <div className="flex items-center justify-end gap-1.5 mt-1 text-[10px] opacity-80">
                           {msg.expiresAt && (
-                            <span className="inline-flex items-center gap-0.5 text-[#F2C185] font-mono">
+                            <span
+                              style={{ color: theme.accent }}
+                              className="inline-flex items-center gap-0.5 font-mono"
+                            >
                               <Timer className="w-2.5 h-2.5" />
                               {formatRemaining(msg.expiresAt)}
                             </span>
@@ -920,9 +1271,15 @@ export default function SecretChatApp({
                               minute: "2-digit",
                             })}
                           </span>
-                          {isMine && (
-                            <CheckCheck className="w-3.5 h-3.5 text-[#E2B07E]" />
-                          )}
+                          {isMine &&
+                            (isOptimistic ? (
+                              <Check className="w-3.5 h-3.5 opacity-70" />
+                            ) : (
+                              <CheckCheck
+                                style={{ color: theme.accent }}
+                                className="w-3.5 h-3.5"
+                              />
+                            ))}
                         </div>
                       </div>
                     </div>
@@ -932,8 +1289,14 @@ export default function SecretChatApp({
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Composer Bar ala WhatsApp */}
-            <div className="px-3 sm:px-5 py-3 bg-[#221A15] border-t border-[#32251D]">
+            {/* Composer Bar ala WhatsApp (Attach + Kamera Langsung + Input + Mic/Send) */}
+            <div
+              style={{
+                backgroundColor: theme.header,
+                borderColor: theme.border,
+              }}
+              className="px-3 sm:px-5 py-3 border-t"
+            >
               <form
                 onSubmit={handleSendText}
                 className="flex items-center gap-2"
@@ -946,47 +1309,78 @@ export default function SecretChatApp({
                   className="hidden"
                 />
 
-                <div className="flex-1 flex items-center gap-1.5 bg-[#2D221C] border border-[#3E2F26] focus-within:border-[#C68B59]/60 rounded-full px-2.5 py-1.5 transition">
+                <div
+                  style={{
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                  }}
+                  className="flex-1 flex items-center gap-1 border rounded-full px-2 py-1.5 transition"
+                >
                   <button
                     type="button"
-                    disabled={!sharedKey || sending}
+                    disabled={!sharedKey || uploadingMedia}
                     onClick={() => fileInputRef.current?.click()}
-                    className="p-2 rounded-full text-[#C68B59] hover:bg-[#3A2C24] disabled:opacity-40 transition"
-                    title="Kirim Foto atau Video terenkripsi"
+                    style={{ color: theme.accent }}
+                    className="p-2 rounded-full hover:bg-white/10 disabled:opacity-40 transition"
+                    title="Pilih Foto atau Video dari galeri"
                   >
                     <Paperclip className="w-4 h-4" />
                   </button>
 
+                  <button
+                    type="button"
+                    disabled={!sharedKey || uploadingMedia}
+                    onClick={() => setShowCamera(true)}
+                    style={{ color: theme.accent }}
+                    className="p-2 rounded-full hover:bg-white/10 disabled:opacity-40 transition"
+                    title="Foto langsung dari kamera"
+                  >
+                    <Camera className="w-4 h-4" />
+                  </button>
+
                   <input
                     type="text"
-                    disabled={!sharedKey || sending}
+                    disabled={!sharedKey}
                     value={textInput}
                     onChange={(e) => handleTypingChange(e.target.value)}
                     placeholder={
-                      sharedKey
-                        ? "Ketik pesan rahasia..."
-                        : "Menunggu pertukaran kunci E2EE..."
+                      uploadingMedia
+                        ? "Mengenkripsi & mengirim media..."
+                        : sharedKey
+                          ? "Ketik pesan rahasia..."
+                          : "Menunggu pertukaran kunci E2EE..."
                     }
-                    className="flex-1 bg-transparent px-1.5 py-1.5 text-sm text-[#F6EDE6] placeholder-[#8A7263] outline-none disabled:opacity-50"
+                    className="flex-1 bg-transparent px-1.5 py-1.5 text-sm placeholder:opacity-55 outline-none disabled:opacity-50"
                   />
                 </div>
 
                 {textInput.trim().length > 0 ? (
                   <button
                     type="submit"
-                    disabled={!sharedKey || sending}
-                    className="w-11 h-11 rounded-full bg-gradient-to-br from-[#C68B59] to-[#9E6538] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-40 text-[#140F0C] flex items-center justify-center shadow-md transition shrink-0"
+                    disabled={!sharedKey}
+                    style={{
+                      background: `linear-gradient(135deg, ${theme.accent}, ${theme.accentDark})`,
+                      color: theme.accentText,
+                    }}
+                    className="w-11 h-11 rounded-full disabled:opacity-40 flex items-center justify-center shadow-md transition shrink-0 hover:brightness-110"
                     title="Kirim pesan"
                   >
-                    {sending ? (
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                    ) : (
-                      <Send className="w-5 h-5" />
-                    )}
+                    <Send className="w-5 h-5" />
                   </button>
                 ) : (
                   <VoiceRecorder
-                    disabled={!sharedKey || sending}
+                    disabled={!sharedKey || uploadingMedia}
+                    onRecordingStateChange={(rec) => {
+                      channelRef.current?.send({
+                        type: "broadcast",
+                        event: "typing",
+                        payload: {
+                          userId: user.id,
+                          isTyping: rec,
+                          activity: "recording",
+                        },
+                      });
+                    }}
                     onSendVoiceNote={(blob, mimeType, durationSec) =>
                       sendEncryptedMedia(
                         blob,
@@ -1004,70 +1398,81 @@ export default function SecretChatApp({
         )}
       </main>
 
+      {/* MODAL KAMERA LANGSUNG */}
+      {showCamera && (
+        <CameraCaptureModal
+          onClose={() => setShowCamera(false)}
+          onCapture={(blob) =>
+            sendEncryptedMedia(blob, "image", "image/jpeg", "Foto Langsung")
+          }
+        />
+      )}
+
       {/* MODAL CARI @USERNAME / CHAT BARU */}
       {showNewChat && (
-        <div className="fixed inset-0 z-50 bg-[#0D0907]/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#1D1612] border border-[#3B2C23] rounded-3xl overflow-hidden shadow-2xl">
-            <div className="px-5 py-4 bg-[#261D17] border-b border-[#3B2C23] flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#F6EDE6]">
-                Mulai Chat Rahasia
-              </h3>
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            style={{
+              backgroundColor: theme.sidebar,
+              borderColor: theme.border,
+            }}
+            className="w-full max-w-md border rounded-3xl overflow-hidden shadow-2xl"
+          >
+            <div
+              style={{
+                backgroundColor: theme.header,
+                borderColor: theme.border,
+              }}
+              className="px-5 py-4 border-b flex items-center justify-between"
+            >
+              <h3 className="text-sm font-semibold">Mulai Chat Rahasia</h3>
               <button
                 type="button"
                 onClick={() => setShowNewChat(false)}
-                className="p-1.5 rounded-full text-[#B79F8E] hover:text-[#F6EDE6] hover:bg-[#33261E]"
+                style={{ color: theme.muted }}
+                className="p-1.5 rounded-full hover:bg-white/10"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-5">
-              <div className="grid grid-cols-3 gap-1.5 bg-[#140F0C] p-1 rounded-2xl mb-4 text-xs border border-[#2E221B]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewChatTab("username");
-                    setModalError("");
-                  }}
-                  className={`py-2 rounded-xl font-medium flex items-center justify-center gap-1 transition ${
-                    newChatTab === "username"
-                      ? "bg-[#C68B59] text-[#140F0C]"
-                      : "text-[#B79F8E] hover:text-[#F6EDE6]"
-                  }`}
-                >
-                  <AtSign className="w-3.5 h-3.5" />
-                  Username
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewChatTab("invite");
-                    setModalError("");
-                  }}
-                  className={`py-2 rounded-xl font-medium flex items-center justify-center gap-1 transition ${
-                    newChatTab === "invite"
-                      ? "bg-[#C68B59] text-[#140F0C]"
-                      : "text-[#B79F8E] hover:text-[#F6EDE6]"
-                  }`}
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  Buat Kode
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewChatTab("join");
-                    setModalError("");
-                  }}
-                  className={`py-2 rounded-xl font-medium flex items-center justify-center gap-1 transition ${
-                    newChatTab === "join"
-                      ? "bg-[#C68B59] text-[#140F0C]"
-                      : "text-[#B79F8E] hover:text-[#F6EDE6]"
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  Gabung
-                </button>
+              <div
+                style={{
+                  backgroundColor: theme.bg,
+                  borderColor: theme.border,
+                }}
+                className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl mb-4 text-xs border"
+              >
+                {(
+                  [
+                    { id: "username", label: "Username", icon: AtSign },
+                    { id: "invite", label: "Buat Kode", icon: KeyRound },
+                    { id: "join", label: "Gabung", icon: Users },
+                  ] as const
+                ).map((tab) => {
+                  const Icon = tab.icon;
+                  const active = newChatTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setNewChatTab(tab.id);
+                        setModalError("");
+                      }}
+                      style={
+                        active
+                          ? { backgroundColor: theme.accent, color: theme.accentText }
+                          : { color: theme.muted }
+                      }
+                      className="py-2 rounded-xl font-medium flex items-center justify-center gap-1 transition"
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
 
               {modalError && (
@@ -1080,11 +1485,17 @@ export default function SecretChatApp({
                 {newChatTab === "username" && (
                   <div className="space-y-3">
                     <div>
-                      <label className="block text-xs text-[#D8C5B6] mb-1.5">
+                      <label
+                        style={{ color: theme.muted }}
+                        className="block text-xs mb-1.5"
+                      >
                         Cari berdasarkan @username
                       </label>
                       <div className="relative">
-                        <AtSign className="w-4 h-4 text-[#C68B59] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <AtSign
+                          style={{ color: theme.accent }}
+                          className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
+                        />
                         <input
                           type="text"
                           required
@@ -1097,22 +1508,37 @@ export default function SecretChatApp({
                             )
                           }
                           placeholder="ketik username teman..."
-                          className="w-full pl-10 pr-4 py-2.5 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-sm text-[#F6EDE6] placeholder-[#7B6558] outline-none focus:border-[#C68B59]"
+                          style={{
+                            backgroundColor: theme.bg,
+                            borderColor: theme.border,
+                          }}
+                          className="w-full pl-10 pr-4 py-2.5 border rounded-2xl text-sm outline-none"
                           autoFocus
                         />
                       </div>
                     </div>
 
-                    {/* Hasil Autocomplete Pencarian Username */}
                     {searchingUsers && (
-                      <div className="flex items-center gap-2 text-xs text-[#B79F8E] px-1">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C68B59]" />
+                      <div
+                        style={{ color: theme.muted }}
+                        className="flex items-center gap-2 text-xs px-1"
+                      >
+                        <Loader2
+                          style={{ color: theme.accent }}
+                          className="w-3.5 h-3.5 animate-spin"
+                        />
                         <span>Mencari pengguna...</span>
                       </div>
                     )}
 
                     {!searchingUsers && searchResults.length > 0 && (
-                      <div className="max-h-44 overflow-y-auto rounded-2xl border border-[#34271F] bg-[#140F0C] divide-y divide-[#261D17]">
+                      <div
+                        style={{
+                          backgroundColor: theme.bg,
+                          borderColor: theme.border,
+                        }}
+                        className="max-h-44 overflow-y-auto rounded-2xl border divide-y divide-white/5"
+                      >
                         {searchResults.map((u) => (
                           <button
                             key={u.id}
@@ -1123,16 +1549,24 @@ export default function SecretChatApp({
                                 peerUsername: u.username,
                               })
                             }
-                            className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#261D17] text-left transition"
+                            className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-white/5 text-left transition"
                           >
-                            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#8B5E3C] to-[#4A2E1B] flex items-center justify-center text-xs font-semibold text-[#F6EDE6]">
+                            <div
+                              style={{
+                                background: `linear-gradient(135deg, ${theme.bubbleOutFrom}, ${theme.bubbleOutTo})`,
+                              }}
+                              className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold text-white"
+                            >
                               {getInitials(u.name)}
                             </div>
                             <div className="min-w-0">
-                              <div className="text-sm font-medium text-[#F6EDE6] truncate">
+                              <div className="text-sm font-medium truncate">
                                 {u.name}
                               </div>
-                              <div className="text-xs text-[#D4A373] truncate">
+                              <div
+                                style={{ color: theme.accent }}
+                                className="text-xs truncate"
+                              >
                                 @{u.username}
                               </div>
                             </div>
@@ -1144,7 +1578,10 @@ export default function SecretChatApp({
                 )}
 
                 {newChatTab === "invite" && (
-                  <p className="text-xs text-[#B79F8E] leading-relaxed">
+                  <p
+                    style={{ color: theme.muted }}
+                    className="text-xs leading-relaxed"
+                  >
                     Buat ruang rahasia baru dengan kode undangan 8 karakter.
                     Bagikan kode tersebut ke lawan bicara agar mereka bisa langsung
                     bergabung.
@@ -1153,7 +1590,10 @@ export default function SecretChatApp({
 
                 {newChatTab === "join" && (
                   <div>
-                    <label className="block text-xs text-[#D8C5B6] mb-1.5">
+                    <label
+                      style={{ color: theme.muted }}
+                      className="block text-xs mb-1.5"
+                    >
                       Kode Undangan Rahasia
                     </label>
                     <input
@@ -1164,7 +1604,11 @@ export default function SecretChatApp({
                         setInviteCodeInput(e.target.value.toUpperCase())
                       }
                       placeholder="Misal: A1B2C3D4"
-                      className="w-full px-4 py-2.5 bg-[#140F0C] border border-[#3B2C23] rounded-2xl text-sm font-mono tracking-widest text-[#F6EDE6] uppercase outline-none focus:border-[#C68B59]"
+                      style={{
+                        backgroundColor: theme.bg,
+                        borderColor: theme.border,
+                      }}
+                      className="w-full px-4 py-2.5 border rounded-2xl text-sm font-mono tracking-widest uppercase outline-none"
                     />
                   </div>
                 )}
@@ -1172,7 +1616,11 @@ export default function SecretChatApp({
                 <button
                   type="submit"
                   disabled={modalLoading}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-50 text-[#140F0C] text-sm font-semibold flex items-center justify-center gap-2 shadow-md transition"
+                  style={{
+                    background: `linear-gradient(135deg, ${theme.accent}, ${theme.accentDark})`,
+                    color: theme.accentText,
+                  }}
+                  className="w-full py-3 rounded-2xl disabled:opacity-50 text-sm font-semibold flex items-center justify-center gap-2 shadow-md transition hover:brightness-110"
                 >
                   {modalLoading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1189,30 +1637,54 @@ export default function SecretChatApp({
           </div>
         </div>
       )}
+
       {/* MODAL ATUR / GANTI PIN 6 DIGIT */}
       {showPinModal && (
-        <div className="fixed inset-0 z-50 bg-[#0D0907]/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#1D1612] border border-[#3B2C23] rounded-3xl overflow-hidden shadow-2xl">
-            <div className="px-5 py-4 bg-[#261D17] border-b border-[#3B2C23] flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#F6EDE6]">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            style={{
+              backgroundColor: theme.sidebar,
+              borderColor: theme.border,
+            }}
+            className="w-full max-w-sm border rounded-3xl overflow-hidden shadow-2xl"
+          >
+            <div
+              style={{
+                backgroundColor: theme.header,
+                borderColor: theme.border,
+              }}
+              className="px-5 py-4 border-b flex items-center justify-between"
+            >
+              <h3 className="text-sm font-semibold">
                 {hasPin ? "Ganti PIN Login" : "Atur PIN Login Cepat"}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowPinModal(false)}
-                className="p-1.5 rounded-full text-[#B79F8E] hover:text-[#F6EDE6] hover:bg-[#33261E]"
+                style={{ color: theme.muted }}
+                className="p-1.5 rounded-full hover:bg-white/10"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleSavePin} className="p-5 space-y-4">
-              <p className="text-xs text-[#B79F8E] leading-relaxed">
+              <p
+                style={{ color: theme.muted }}
+                className="text-xs leading-relaxed"
+              >
                 Dengan PIN 6 digit, Anda bisa masuk kembali menggunakan{" "}
-                <span className="text-[#E2B07E]">@{user.username}</span> + PIN
+                <span style={{ color: theme.accent }}>@{user.username}</span> + PIN
                 tanpa perlu meminta OTP email setiap kali login.
               </p>
               {pinNotice && (
-                <div className="px-3 py-2 rounded-xl bg-[#2F231B] border border-[#C68B59]/40 text-xs text-[#E2B07E]">
+                <div
+                  style={{
+                    backgroundColor: theme.surface,
+                    borderColor: theme.accent,
+                    color: theme.accent,
+                  }}
+                  className="px-3 py-2 rounded-xl border text-xs"
+                >
                   {pinNotice}
                 </div>
               )}
@@ -1225,13 +1697,21 @@ export default function SecretChatApp({
                 value={newPinInput}
                 onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ""))}
                 placeholder="••••••"
-                className="w-full px-4 py-3 bg-[#140F0C] border border-[#3B2C23] focus:border-[#C68B59] rounded-2xl text-center font-mono text-lg tracking-[0.5em] text-[#F6EDE6] placeholder-[#5C4A3F] outline-none"
+                style={{
+                  backgroundColor: theme.bg,
+                  borderColor: theme.border,
+                }}
+                className="w-full px-4 py-3 border rounded-2xl text-center font-mono text-lg tracking-[0.5em] outline-none"
                 autoFocus
               />
               <button
                 type="submit"
                 disabled={pinSaving || newPinInput.length !== 6}
-                className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-[#C68B59] to-[#A66E3E] hover:from-[#D49A68] hover:to-[#B57B48] disabled:opacity-50 text-[#140F0C] text-sm font-semibold flex items-center justify-center gap-2 transition"
+                style={{
+                  background: `linear-gradient(135deg, ${theme.accent}, ${theme.accentDark})`,
+                  color: theme.accentText,
+                }}
+                className="w-full py-2.5 rounded-2xl disabled:opacity-50 text-sm font-semibold flex items-center justify-center gap-2 transition hover:brightness-110"
               >
                 {pinSaving ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
